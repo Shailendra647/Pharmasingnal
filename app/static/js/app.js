@@ -84,6 +84,26 @@ function setupAutocomplete(inputEl, listEl, apiEndpoint, getLabel) {
 // ============================================================================
 // SVG Trend Line Chart Generator
 // ============================================================================
+/**
+ * "Nice" tick values for an axis (1/2/5 × 10^n steps).
+ * Returns >= 2 rounded values covering [min, max], never 0/630/1260/1909-style
+ * arbitrary fractions.
+ */
+function niceTicks(min, max, count) {
+  if (!(max > min)) return [0, Math.max(1, Math.round(max))];
+  const rawStep = (max - min) / Math.max(1, count);
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / mag;
+  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    ticks.push(Math.round(v));
+  }
+  return ticks;
+}
+
 function initTrendCharts() {
   const chartContainers = document.querySelectorAll('[data-chart="quarterly-trend"]');
   chartContainers.forEach(container => {
@@ -114,8 +134,13 @@ function renderSvgLineChart(container, data) {
   const maxY = Math.max(...yValues, 10) * 1.15;
   const minY = 0;
 
+  // "Nice" tick values (1/2/5 × 10^n) instead of arbitrary thirds — the old
+  // axis produced values like 0 / 630 / 1260 / 1909 (Phase 1.4).
+  const gridTicks = niceTicks(minY, maxY, 4);
+  const yTop = gridTicks[gridTicks.length - 1] || maxY;
+
   const getX = idx => padding.left + (idx / Math.max(1, data.length - 1)) * innerWidth;
-  const getY = val => padding.top + innerHeight - ((val - minY) / (maxY - minY)) * innerHeight;
+  const getY = val => padding.top + innerHeight - ((val - minY) / (yTop - minY)) * innerHeight;
 
   // Build SVG path
   const lineCoords = data.map((d, i) => `${getX(i)},${getY(yValues[i])}`);
@@ -137,17 +162,21 @@ function renderSvgLineChart(container, data) {
     })
     .join('');
 
-  // Horizontal Grid Lines
-  const gridTicks = [0, maxY * 0.33, maxY * 0.66, maxY];
+  // Horizontal Grid Lines — nice tick values (1/2/5 × 10^n); see niceTicks().
   let gridSvg = gridTicks
     .map(t => {
       const yPos = getY(t);
       return `
         <line x1="${padding.left}" y1="${yPos}" x2="${width - padding.right}" y2="${yPos}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
-        <text x="${padding.left - 8}" y="${yPos + 4}" text-anchor="end" font-size="10" fill="#64748b" font-family="var(--font-mono)">${Math.round(t)}</text>
+        <text x="${padding.left - 8}" y="${yPos + 4}" text-anchor="end" font-size="10" fill="#64748b" font-family="var(--font-mono)">${t.toLocaleString()}</text>
       `;
     })
     .join('');
+
+  // Labelled axis (units), per chart-spec: axis labels with units.
+  const axisLabel = `
+    <text x="${padding.left}" y="${padding.top - 8}" font-size="10" fill="#64748b">Cases per quarter</text>
+  `;
 
   container.innerHTML = `
     <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="overflow:visible;">
@@ -157,6 +186,7 @@ function renderSvgLineChart(container, data) {
           <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.0"/>
         </linearGradient>
       </defs>
+      ${axisLabel}
       ${gridSvg}
       <path d="${areaPath}" fill="url(#areaGrad)"/>
       <path d="${linePath}" fill="none" stroke="#06b6d4" stroke-width="3" stroke-linecap="round"/>

@@ -149,7 +149,7 @@
         <div>
           <div style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted);">Yates' Corrected &chi;&sup2;</div>
           <div style="font-family:var(--font-mono); font-size:1.35rem; font-weight:700; color:#fff; margin-top:0.2rem;">
-            {{ "%.2f"|format(signal.chi_square) if signal.chi_square else "N/A" }}
+            {{ "{:,.2f}".format(signal.chi_square) if signal.chi_square else "N/A" }}
           </div>
         </div>
         <div>
@@ -187,7 +187,7 @@
       <div style="font-size:0.85rem; color:var(--text-secondary);">
         PRR: <strong>{{ "%.2f"|format(signal.prr) if signal.prr else "N/A" }}</strong> &bull;
         ROR: <strong>{{ "%.2f"|format(signal.ror) if signal.ror else "N/A" }}</strong> &bull;
-        &chi;&sup2;: <strong>{{ "%.1f"|format(signal.chi_square) if signal.chi_square else "N/A" }}</strong>
+        &chi;&sup2;: <strong>{{ "{:,.1f}".format(signal.chi_square) if signal.chi_square else "N/A" }}</strong>
       </div>
     </div>
 
@@ -203,7 +203,7 @@
       <div style="font-size:0.85rem; color:var(--text-secondary);">
         PRR: <strong>{{ "%.2f"|format(signal.sensitivity_counterpart.prr) if signal.sensitivity_counterpart.prr else "N/A" }}</strong> &bull;
         ROR: <strong>{{ "%.2f"|format(signal.sensitivity_counterpart.ror) if signal.sensitivity_counterpart.ror else "N/A" }}</strong> &bull;
-        &chi;&sup2;: <strong>{{ "%.1f"|format(signal.sensitivity_counterpart.chi_square) if signal.sensitivity_counterpart.chi_square else "N/A" }}</strong>
+        &chi;&sup2;: <strong>{{ "{:,.1f}".format(signal.sensitivity_counterpart.chi_square) if signal.sensitivity_counterpart.chi_square else "N/A" }}</strong>
       </div>
       <div style="margin-top:0.75rem;">
         <a href="/signals/{{ signal.sensitivity_counterpart.signal_id }}" class="btn btn-secondary btn-sm" style="font-size:0.75rem;">

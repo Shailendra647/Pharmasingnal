@@ -552,7 +552,7 @@ select.input-field {
 
 .contingency-grid {
   display: grid;
-  grid-template-columns: 140px 1fr 1fr 100px;
+  grid-template-columns: 140px 1fr 1fr 150px;
   gap: 2px;
   background: var(--border-subtle);
   border: 1px solid var(--border-glass);
@@ -567,6 +567,7 @@ select.input-field {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  white-space: nowrap;
 }
 
 .c-cell-header {

@@ -81,15 +81,15 @@
         <span class="badge badge-neutral">{{ fd.screened_pairs }} signals</span>
       </div>
       <div style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:0.75rem;">
-        Total pairs analyzed: <strong>{{ fd.total_pairs }}</strong><br>
-        Peak case concentration: <strong>{{ fd.max_cases }}</strong> cases
+        Total pairs analyzed: <strong>{{ "{:,}".format(fd.total_pairs or 0) }}</strong><br>
+        Peak case concentration: <strong>{{ "{:,}".format(fd.max_cases or 0) }}</strong> cases
       </div>
       {% if fd.top_signal %}
       <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.5rem 0.75rem; margin-top:auto;">
         <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase;">Top Screened Reaction</div>
         <div style="font-size:0.85rem; font-weight:600; color:var(--cyan-400); margin:0.15rem 0;">{{ fd.top_signal.event }}</div>
         <div style="font-size:0.75rem; font-family:var(--font-mono); color:var(--text-secondary);">
-          PRR: {{ "%.2f"|format(fd.top_signal.prr) }} &bull; a={{ fd.top_signal.a }}
+          PRR: {{ "%.2f"|format(fd.top_signal.prr) }} &bull; a={{ "{:,}".format(fd.top_signal.a) }}
         </div>
       </div>
       {% endif %}
@@ -147,7 +147,7 @@
             {{ "%.2f"|format(s.ror) if s.ror else "N/A" }}
           </td>
           <td class="code-cell">
-            {{ "%.1f"|format(s.chi_square) if s.chi_square else "N/A" }}
+            {{ "{:,.1f}".format(s.chi_square) if s.chi_square else "N/A" }}
           </td>
           <td>
             <span class="badge badge-screened">SCREENED</span>

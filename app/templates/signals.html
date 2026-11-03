@@ -175,7 +175,7 @@
               {% endif %}
             </td>
             <td class="code-cell">
-              {{ "%.1f"|format(s.chi_square) if s.chi_square else "N/A" }}
+              {{ "{:,.1f}".format(s.chi_square) if s.chi_square else "N/A" }}
             </td>
             <td>
               {% if s.prr_screen %}

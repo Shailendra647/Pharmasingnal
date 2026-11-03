@@ -109,7 +109,7 @@
             {{ "%.2f"|format(s.prr) if s.prr else "N/A" }}
           </td>
           <td class="code-cell">{{ "%.2f"|format(s.ror) if s.ror else "N/A" }}</td>
-          <td class="code-cell">{{ "%.1f"|format(s.chi_square) if s.chi_square else "N/A" }}</td>
+          <td class="code-cell">{{ "{:,.1f}".format(s.chi_square) if s.chi_square else "N/A" }}</td>
           <td>
             {% if s.prr_screen %}
               <span class="badge badge-screened">SCREENED</span>
