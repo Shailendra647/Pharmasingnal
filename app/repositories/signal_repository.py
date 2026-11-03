@@ -481,6 +481,11 @@ def get_dashboard_stats(conn, focus_drugs: tuple[str, ...] = ()) -> dict[str, An
         )
         prominent_signals = [dict(r) for r in cur.fetchall()]
 
+        # Full normalized drug corpus in case_drugs — deliberately not the same
+        # number as distinct_drugs above (pairs that passed screening).
+        cur.execute("SELECT COUNT(DISTINCT drug_normalized) AS drug_count FROM case_drugs")
+        corpus_drugs = cur.fetchone()["drug_count"]
+
         # Distinct quarters monitored
         cur.execute(
             """
@@ -496,6 +501,7 @@ def get_dashboard_stats(conn, focus_drugs: tuple[str, ...] = ()) -> dict[str, An
         "cases_count": cases_count,
         "distinct_drugs": distinct_counts["drug_count"] if distinct_counts else 0,
         "distinct_events": distinct_counts["event_count"] if distinct_counts else 0,
+        "corpus_distinct_drugs": corpus_drugs,
         "total_pairs": sig_stats["total_pairs"] if sig_stats else 0,
         "screened_prr_count": sig_stats["prr_screened"] if sig_stats else 0,
         "screened_ror_count": sig_stats["ror_screened"] if sig_stats else 0,

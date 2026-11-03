@@ -40,7 +40,7 @@
       <span class="badge badge-neutral">Background</span>
     </div>
     <div class="stat-value">{{ "{:,}".format(stats.total_pairs) }}</div>
-    <div class="stat-subtext">{{ "{:,}".format(stats.distinct_drugs) }} drugs &bull; {{ "{:,}".format(stats.distinct_events) }} events</div>
+    <div class="stat-subtext">{{ "{:,}".format(stats.distinct_drugs) }} drugs with &ge;3-case pairs &bull; {{ "{:,}".format(stats.distinct_events) }} events (pairs that passed screening, not the full {{ "{:,}".format(stats.corpus_distinct_drugs) }}-drug corpus)</div>
   </div>
 
   <div class="glass-card stat-card">
@@ -68,7 +68,7 @@
     <div>
       <h2 style="font-family:var(--font-display); font-size:1.35rem; color:#fff;">Focus Drug Surveillance</h2>
       <p style="font-size:0.85rem; color:var(--text-secondary); margin-top:0.2rem;">
-        Analytical focus panel (evaluated against full background N &mdash; never the statistical background).
+        Analytical focus panel &mdash; compared against all {{ "{:,}".format(stats.cases_count) }} current reports, not just this drug's.
       </p>
     </div>
   </div>

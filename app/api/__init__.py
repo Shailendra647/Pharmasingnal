@@ -241,9 +241,13 @@ def event_detail_page(event: str):
 
 @pages_bp.get("/data-quality")
 def data_quality_page():
+    # Phase 1.3: hand the whole payload to the template so the page reads one
+    # flat, documented schema (dq.audit) instead of digging through three
+    # nested copies of the stored report.
     dq, _ = _system_service().data_quality()
     report = dq.get("report") if dq else None
-    return render_template("data_quality.html", report=report, active_nav="quality")
+    return render_template("data_quality.html", dq=dq, report=report,
+                           active_nav="quality")
 
 
 # ============================================================================
