@@ -1,0 +1,632 @@
+/* ==========================================================================
+   PharmaSignal — components (Phase 2)
+   --------------------------------------------------------------------------
+   Every class is prefixed `ds-` so the system can sit beside the legacy
+   stylesheet until Phase 3 replaces it. Components read tokens only.
+
+   Contents
+     1. Page header / eyebrow / meta line
+     2. Printed data table
+     3. Verdict badge (colour + glyph + text, never colour alone)
+     4. Definition term with keyboard-accessible popover
+     5. Stat line (numbers without the stat-tile wall)
+     6. Disclosure
+     7. States: skeleton, empty, error
+     8. Chart frame (the SVG itself is drawn by ds-charts.js)
+   ========================================================================== */
+
+/* --- 1. Page header --------------------------------------------------- */
+.ds-eyebrow {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin-bottom: var(--s-3);
+}
+
+.ds-page-header {
+  padding: var(--s-8) 0 var(--s-6);
+  border-bottom: var(--rule-w) solid var(--rule);
+  margin-bottom: var(--s-7);
+}
+
+.ds-page-header__title {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  letter-spacing: -0.02em;
+  font-weight: 500;
+  margin: 0 0 var(--s-4);
+  max-width: 24ch;
+}
+
+.ds-page-header__standfirst {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  max-width: 52ch;
+  margin: 0;
+}
+
+.ds-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  margin-top: var(--s-5);
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+}
+
+.ds-meta__item + .ds-meta__item::before {
+  content: "·";
+  margin-right: var(--s-4);
+  color: var(--rule-2);
+}
+
+.ds-meta time,
+.ds-meta .ds-mono {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  color: var(--ink-2);
+}
+
+/* A quietly set note: the "signal is not causation" line, not a banner. */
+.ds-note {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: var(--measure);
+  padding-top: var(--s-3);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+/* --- 2. Data table: printed, not app-like ----------------------------- */
+.ds-table-wrap {
+  overflow-x: auto;
+  margin: var(--s-4) 0 var(--s-6);
+}
+
+.ds-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  border-top: 1.5px solid var(--ink-2);
+  border-bottom: 1.5px solid var(--ink-2);
+}
+
+.ds-table caption {
+  caption-side: top;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding-bottom: var(--s-2);
+}
+
+.ds-table th,
+.ds-table td {
+  padding: var(--s-2) var(--s-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.ds-table th:first-child,
+.ds-table td:first-child {
+  padding-left: 0;
+}
+
+.ds-table th:last-child,
+.ds-table td:last-child {
+  padding-right: 0;
+}
+
+.ds-table thead th {
+  font-weight: var(--weight-bold);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  border-bottom: var(--rule-w) solid var(--rule-2);
+  white-space: nowrap;
+}
+
+.ds-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ds-table tbody tr:hover td {
+  background: var(--paper-2);
+}
+
+/* Numbers right-aligned and never clipped: no fixed widths, no ellipsis. */
+.ds-table .num,
+.ds-table th.num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-table .ds-table__muted {
+  color: var(--ink-3);
+}
+
+.ds-table--compact th,
+.ds-table--compact td {
+  padding: var(--s-1) var(--s-2);
+  font-size: var(--fs-meta);
+}
+
+.ds-table tfoot td {
+  border-top: var(--rule-w) solid var(--rule-2);
+  font-weight: var(--weight-bold);
+}
+
+/* --- 3. Verdict badge ------------------------------------------------- */
+/* Markup:
+   <span class="ds-verdict ds-verdict--review">
+     <span class="ds-verdict__glyph" aria-hidden="true">▲</span>
+     <span class="ds-verdict__label">Review as possibly confounded</span>
+   </span>
+   The glyph is decorative; the label carries the meaning. */
+.ds-verdict {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4em;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  font-weight: var(--weight-bold);
+  line-height: 1.3;
+  padding: 0.15em 0.45em;
+  border-radius: var(--r-1);
+  border: var(--rule-w) solid currentColor;
+  white-space: nowrap;
+  --verdict-ink: var(--v-neutral-ink);
+  --verdict-bg: var(--v-neutral-bg);
+  color: var(--verdict-ink);
+  background: var(--verdict-bg);
+}
+
+.ds-verdict__glyph {
+  font-size: 0.9em;
+  line-height: 1;
+}
+
+.ds-verdict--consistent {
+  --verdict-ink: var(--v-consistent-ink);
+  --verdict-bg: var(--v-consistent-bg);
+}
+
+.ds-verdict--review {
+  --verdict-ink: var(--v-review-ink);
+  --verdict-bg: var(--v-review-bg);
+}
+
+.ds-verdict--artifact {
+  --verdict-ink: var(--v-artifact-ink);
+  --verdict-bg: var(--v-artifact-bg);
+}
+
+.ds-verdict--insufficient {
+  --verdict-ink: var(--v-neutral-ink);
+  --verdict-bg: var(--v-neutral-bg);
+}
+
+/* Inline form, for prose and table cells where a box would be noise. */
+.ds-verdict--plain {
+  border: 0;
+  background: none;
+  padding: 0;
+  white-space: normal;
+}
+
+/* A single semantic mark used in checklists next to a verdict. */
+.ds-check {
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+  font-weight: var(--weight-bold);
+}
+
+.ds-check--pass {
+  color: var(--v-consistent-ink);
+}
+
+.ds-check--review {
+  color: var(--v-review);
+}
+
+.ds-check--fail {
+  color: var(--v-artifact-ink);
+}
+
+/* --- 4. Definition term + popover ------------------------------------- */
+.ds-dfn {
+  position: relative;
+  display: inline;
+}
+
+.ds-dfn__term {
+  border-bottom: 1px dotted var(--rule-2);
+  text-decoration: none;
+  cursor: help;
+  color: inherit;
+  font-family: inherit;
+}
+
+.ds-dfn__pop {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  top: calc(100% + 0.4em);
+  width: min(34ch, 80vw);
+  padding: var(--s-3);
+  background: var(--paper);
+  color: var(--ink);
+  border: var(--rule-w) solid var(--rule-2);
+  border-radius: var(--r-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  font-weight: var(--weight-body);
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  margin: 0;
+}
+
+/* Closed by default. Hover and keyboard focus open it without JavaScript;
+   ds.js adds the data-open toggle for touch and handles Escape. */
+.ds-dfn__pop {
+  display: none;
+}
+
+.ds-dfn:hover .ds-dfn__pop,
+.ds-dfn__term:focus-visible + .ds-dfn__pop,
+.ds-dfn[data-open="true"] .ds-dfn__pop {
+  display: block;
+}
+
+/* --- 5. Stat line ----------------------------------------------------- */
+/* Markup: <dl class="ds-statline"><div class="ds-statline__item">…</div></dl> */
+.ds-statline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-5) var(--s-7);
+  margin: var(--s-5) 0;
+  padding: var(--s-4) 0;
+  border-top: var(--rule-w) solid var(--rule-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.ds-statline__item {
+  margin: 0;
+}
+
+.ds-statline__label {
+  display: block;
+  font-size: var(--fs-meta);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  font-weight: var(--weight-bold);
+  color: var(--ink-2);
+  margin-bottom: var(--s-1);
+}
+
+.ds-statline__value {
+  display: block;
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-size: 1.75rem;
+  line-height: 1.1;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-statline__note {
+  display: block;
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  margin-top: var(--s-1);
+  max-width: 32ch;
+}
+
+/* --- 6. Disclosure ---------------------------------------------------- */
+.ds-disclosure {
+  border-top: var(--rule-w) solid var(--rule);
+  padding: var(--s-4) 0;
+}
+
+.ds-disclosure > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  font-weight: 500;
+}
+
+.ds-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ds-disclosure > summary::before {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--ink-2);
+  width: 1ch;
+}
+
+.ds-disclosure[open] > summary::before {
+  content: "−";
+}
+
+.ds-disclosure[open] > summary {
+  margin-bottom: var(--s-3);
+}
+
+.ds-disclosure__body {
+  padding-left: calc(1ch + var(--s-2));
+}
+
+/* --- 7. States -------------------------------------------------------- */
+.ds-skeleton {
+  display: block;
+  background: var(--paper-3);
+  border-radius: var(--r-1);
+  min-height: 1em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ds-skeleton--shimmer {
+    background-image: linear-gradient(
+      90deg,
+      var(--paper-3) 0%,
+      var(--paper-2) 50%,
+      var(--paper-3) 100%
+    );
+    background-size: 200% 100%;
+    animation: ds-shimmer 1.6s linear infinite;
+  }
+}
+
+@keyframes ds-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+
+.ds-skeleton--text {
+  height: 0.85em;
+  margin-bottom: 0.55em;
+}
+
+.ds-skeleton--text:last-child {
+  width: 60%;
+}
+
+.ds-skeleton--block {
+  height: 8rem;
+}
+
+.ds-skeleton--chart {
+  height: 12rem;
+}
+
+/* Empty and error share a frame: a hairline box, an honest sentence, one
+   next action. No illustration, no mascot. */
+.ds-state {
+  border: var(--rule-w) solid var(--rule);
+  border-top: 2px solid var(--rule-2);
+  padding: var(--s-5) var(--s-5) var(--s-4);
+  margin: var(--s-5) 0;
+  max-width: 60ch;
+}
+
+.ds-state__kicker {
+  font-size: var(--fs-meta);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  font-weight: var(--weight-bold);
+  color: var(--ink-2);
+  margin-bottom: var(--s-2);
+}
+
+.ds-state__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  margin: 0 0 var(--s-2);
+}
+
+.ds-state__body {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  margin: 0 0 var(--s-3);
+}
+
+.ds-state--error {
+  border-top-color: var(--v-artifact);
+}
+
+.ds-state--error .ds-state__kicker {
+  color: var(--v-artifact-ink);
+}
+
+.ds-state__action {
+  display: inline-block;
+}
+
+/* --- 8. Buttons and chart frame --------------------------------------- */
+.ds-btn {
+  display: inline-block;
+  font-family: var(--font-sans);
+  font-size: var(--fs-small);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+  background: var(--paper);
+  border: var(--rule-w) solid var(--rule-2);
+  border-radius: var(--r-2);
+  padding: 0.4em 0.85em;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ds-btn:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ds-chart {
+  margin: var(--s-5) 0;
+}
+
+.ds-chart__figure {
+  margin: 0;
+}
+
+.ds-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.ds-chart text {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  fill: var(--chart-axis-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-chart .ds-grid-line {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.ds-chart .ds-axis-line {
+  stroke: var(--rule-2);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.ds-chart .ds-ref-line {
+  stroke: var(--chart-ref);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.ds-chart .ds-ref-label {
+  fill: var(--chart-ref);
+  font-size: 10px;
+}
+
+.ds-chart .ds-series-line {
+  fill: none;
+  stroke: var(--chart-line);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.ds-chart .ds-series-line--muted {
+  stroke: var(--chart-line-2);
+  stroke-dasharray: 4 3;
+}
+
+.ds-chart .ds-series-area {
+  fill: var(--chart-fill);
+  stroke: none;
+}
+
+.ds-chart .ds-bar {
+  fill: var(--chart-line);
+}
+
+.ds-chart .ds-bar--hollow {
+  fill: none;
+  stroke: var(--chart-line-2);
+  stroke-width: 1;
+}
+
+.ds-chart .ds-dot {
+  fill: var(--chart-line);
+}
+
+.ds-chart .ds-dot--hollow {
+  fill: var(--paper);
+  stroke: var(--chart-line-2);
+  stroke-width: 1.25;
+}
+
+.ds-chart .ds-whisker {
+  stroke: var(--chart-line-2);
+  stroke-width: 1.25;
+}
+
+.ds-chart .ds-threshold-line {
+  stroke: var(--chart-ref);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.ds-chart__caption {
+  margin-top: var(--s-3);
+}
+
+.ds-chart__caption strong {
+  font-weight: var(--weight-bold);
+}
+
+.ds-chart__table {
+  margin-top: var(--s-2);
+  font-size: var(--fs-meta);
+}
+
+.ds-chart__table > summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: var(--fs-meta);
+  width: fit-content;
+}
+
+.ds-chart__panel-title {
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin: 0 0 var(--s-1);
+}
+
+.ds-chart__grid {
+  display: grid;
+  gap: var(--s-4) var(--s-5);
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.ds-spark {
+  display: inline-block;
+  vertical-align: middle;
+  width: 5.5rem;
+  height: 1.4rem;
+}
+
+.ds-spark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
