@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Design system — PharmaSignal (internal)</title>
+  <meta name="description" content="Internal reference for the PharmaSignal design system: tokens, type scale, components, states and charts.">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+</head>
+<body>
+  <a class="ds-skip" href="#main">Skip to content</a>
+
+  <header class="ds-shell" style="padding-top: var(--s-5);">
+    <p class="ds-eyebrow">PharmaSignal · internal reference · Phase 2</p>
+    <h1 style="font-size: var(--fs-h1); max-width: 30ch;">Design system</h1>
+    <p class="ds-prose">
+      “A scientific journal meets a lab notebook.” Calm, precise, editorial. This page is the
+      reference for every token and component the rebuilt pages will use. It is deliberately
+      unlinked from the site navigation and marked <code>noindex</code>.
+    </p>
+    <div class="ds-meta">
+      <span class="ds-meta__item"><a href="/dashboard">Back to the application</a></span>
+      <span class="ds-meta__item">Sample figures below are fixtures for rendering, not database values</span>
+    </div>
+
+    <div class="ds-statline" style="gap: var(--s-4);">
+      <div class="ds-statline__item">
+        <span class="ds-statline__label">Theme</span>
+        <button class="ds-btn" type="button" data-theme-set="system" aria-pressed="true">System</button>
+        <button class="ds-btn" type="button" data-theme-set="light" aria-pressed="false">Light</button>
+        <button class="ds-btn" type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="ds-shell">
+
+    <!-- 1. Colour ------------------------------------------------------- -->
+    <section aria-labelledby="s-colour">
+      <h2 id="s-colour">Colour</h2>
+      <p class="ds-prose">
+        Warm paper, ink-blue text, one interactive colour. Values are OKLCH so lightness steps are
+        perceptually even. Dark mode is a separately chosen palette under
+        <code>prefers-color-scheme</code>, not an inversion.
+      </p>
+
+      <h3>Surfaces and text</h3>
+      <div class="ds-chart__grid" style="grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));">
+        <div>
+          <div class="ds-swatch" style="background: var(--paper); border: 1px solid var(--rule); height: 4rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--paper</code><br>page ground</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--paper-2); border: 1px solid var(--rule); height: 4rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--paper-2</code><br>row hover, code</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--paper-3); height: 4rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--paper-3</code><br>skeleton</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--ink); height: 4rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--ink</code><br>body text</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--ink-2); height: 4rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--ink-2</code><br>secondary text</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--link); height: 4rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--link</code><br>the only accent</p>
+        </div>
+      </div>
+
+      <h3>Verdict semantics</h3>
+      <p class="ds-prose">
+        Four states, each with a fixed hue, a glyph and a text label. Colour never carries the
+        meaning alone, and the label is always spelled out.
+      </p>
+      <div class="ds-chart__grid" style="grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));">
+        <div>
+          <div class="ds-swatch" style="background: var(--v-consistent); height: 2.5rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--v-consistent</code> · deep green · glyph ●</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--v-review); height: 2.5rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--v-review</code> · amber · glyph ▲</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--v-artifact); height: 2.5rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--v-artifact</code> · brick · glyph ■</p>
+        </div>
+        <div>
+          <div class="ds-swatch" style="background: var(--v-neutral); height: 2.5rem;"></div>
+          <p class="ds-meta" style="margin-top: var(--s-2);"><code>--v-neutral</code> · grey · glyph ○</p>
+        </div>
+      </div>
+      <p class="ds-note">
+        The amber and brick hues above are the fill colours from the brief. Badge text uses
+        <code>--v-*-ink</code>, the same hue at a darker lightness, because 4.5:1 is required for a
+        label and the brief's amber on paper reaches about 2.3:1. The measured ratios are in
+        <code>docs/ux/02-design-system.md</code> and pinned by <code>tests/unit/test_design_tokens.py</code>.
+      </p>
+    </section>
+
+    <!-- 2. Type --------------------------------------------------------- -->
+    <section aria-labelledby="s-type">
+      <h2 id="s-type">Type</h2>
+      <p class="ds-prose">
+        Headlines in Newsreader, an editorial serif with optical sizing; interface and body text in
+        Public Sans. Both are self-hosted woff2 (SIL OFL, notices in <code>app/static/fonts/</code>).
+        Monospace is reserved for identifiers, SQL and JSON.
+      </p>
+
+      <div class="ds-stack">
+        <div>
+          <p class="ds-eyebrow">Display · Newsreader 500 · 44–56px</p>
+          <p style="font-family: var(--font-serif); font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: -0.02em; max-width: 24ch; margin: 0;">
+            What is being reported about a drug?
+          </p>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Heading 1 · 32–36px</p>
+          <h1 style="margin: 0;">A reaction reported more often than elsewhere</h1>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Heading 2 · 24px</p>
+          <h2 style="margin: 0;">How this was computed</h2>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Heading 3 · 19px</p>
+          <h3 style="margin: 0;">Quarterly consistency</h3>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Body · 17px / 1.55 · measure ≤ 64ch</p>
+          <p>
+            Proportionally, this reaction is reported more often with this drug than with all other
+            drugs in the same reports. That compares reporting patterns. It does not measure risk,
+            and it does not establish that the drug caused anything.
+          </p>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Small · 15px</p>
+          <p style="font-size: var(--fs-small);">Computed on the full background of all reports, not only this drug's.</p>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Meta · 13px · letterspaced caps for labels</p>
+          <p class="ds-meta"><span class="ds-meta__item">FAERS 2024q1–2025q4</span><span class="ds-meta__item">PRR ≥ 2</span><span class="ds-meta__item">χ² ≥ 4</span><span class="ds-meta__item">a ≥ 3</span></p>
+        </div>
+        <div>
+          <p class="ds-eyebrow">Numbers · tabular, right-aligned</p>
+          <p class="num" style="font-size: 1.75rem; margin: 0;">2,831,775</p>
+          <p class="ds-meta" style="margin-top: var(--s-1);">Mono is used only for <code>case_id</code> and <code>2024q1</code>-style tokens.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Page header -------------------------------------------------- -->
+    <section aria-labelledby="s-header">
+      <h2 id="s-header">Page header</h2>
+      <div class="ds-page-header" style="padding-top: var(--s-5);">
+        <span class="ds-eyebrow">Screened pair · all suspect drugs</span>
+        <h1 class="ds-page-header__title">DRUG&nbsp;X / REACTION&nbsp;Y</h1>
+        <p class="ds-page-header__standfirst">
+          A screened disproportionality result with the checks that decide how far you can trust it.
+        </p>
+        <div class="ds-meta">
+          <span class="ds-meta__item">2,831,775 reports compared</span>
+          <span class="ds-meta__item">PRR 1.42 (95% CI 1.28–1.58)</span>
+          <span class="ds-meta__item"><time datetime="2026-11-03">3 November 2026</time></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Table -------------------------------------------------------- -->
+    <section aria-labelledby="s-table">
+      <h2 id="s-table">Data table</h2>
+      <p class="ds-prose">
+        Printed-table rules: a heavy rule above and below, one hairline under the header, numbers
+        right-aligned and tabular. No stripes, no rounded container, no truncation.
+      </p>
+      <div class="ds-table-wrap">
+        <table class="ds-table">
+          <caption>Sample table — fixture rows, not database values</caption>
+          <thead>
+            <tr>
+              <th scope="col">Reaction</th>
+              <th scope="col" class="num">Cases</th>
+              <th scope="col" class="num">PRR</th>
+              <th scope="col" class="num">PRR lower</th>
+              <th scope="col">Quarterly</th>
+              <th scope="col">Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>REACTION Y</td>
+              <td class="num">412</td>
+              <td class="num">1.42</td>
+              <td class="num">1.28</td>
+              <td><span class="ds-spark" id="spark-a"></span></td>
+              <td>
+                <span class="ds-verdict ds-verdict--plain ds-verdict--consistent">
+                  <span class="ds-verdict__glyph" aria-hidden="true">●</span>
+                  <span class="ds-verdict__label">Consistent across quarters</span>
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <td>REACTION Z</td>
+              <td class="num">97</td>
+              <td class="num">3.06</td>
+              <td class="num">2.41</td>
+              <td><span class="ds-spark" id="spark-b"></span></td>
+              <td>
+                <span class="ds-verdict ds-verdict--plain ds-verdict--review">
+                  <span class="ds-verdict__glyph" aria-hidden="true">▲</span>
+                  <span class="ds-verdict__label">Review as possibly confounded</span>
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <td>PRODUCT USE ISSUE</td>
+              <td class="num">41</td>
+              <td class="num">0.88</td>
+              <td class="num ds-table__muted">–</td>
+              <td><span class="ds-spark" id="spark-c"></span></td>
+              <td>
+                <span class="ds-verdict ds-verdict--plain ds-verdict--insufficient">
+                  <span class="ds-verdict__glyph" aria-hidden="true">○</span>
+                  <span class="ds-verdict__label">Insufficient evidence</span>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Total</td>
+              <td class="num">550</td>
+              <td class="num">–</td>
+              <td class="num">–</td>
+              <td></td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <h3>Compact variant, for dense lists</h3>
+      <div class="ds-table-wrap">
+        <table class="ds-table ds-table--compact">
+          <thead>
+            <tr>
+              <th scope="col">Event</th>
+              <th scope="col" class="num">a</th>
+              <th scope="col" class="num">ROR</th>
+              <th scope="col" class="num">ROR lower</th>
+              <th scope="col" class="num">χ²</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>EVENT ONE</td><td class="num">12</td><td class="num">2.31</td><td class="num">1.19</td><td class="num">8.4</td></tr>
+            <tr><td>EVENT TWO</td><td class="num">4</td><td class="num">1.02</td><td class="num">0.38</td><td class="num">0.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. Verdict badges ----------------------------------------------- -->
+    <section aria-labelledby="s-verdict">
+      <h2 id="s-verdict">Verdict badges</h2>
+      <p class="ds-prose">
+        One headline verdict per signal; the rest are secondary notes. Labels are screening
+        judgments — “review as possibly confounded”, never “false”.
+      </p>
+      <p>
+        <span class="ds-verdict ds-verdict--artifact">
+          <span class="ds-verdict__glyph" aria-hidden="true">■</span>
+          <span class="ds-verdict__label">Reporting pattern artifact</span>
+        </span>
+        <span class="ds-verdict ds-verdict--review">
+          <span class="ds-verdict__glyph" aria-hidden="true">▲</span>
+          <span class="ds-verdict__label">Review as possibly confounded</span>
+        </span>
+        <span class="ds-verdict ds-verdict--consistent">
+          <span class="ds-verdict__glyph" aria-hidden="true">●</span>
+          <span class="ds-verdict__label">Consistent across quarters</span>
+        </span>
+        <span class="ds-verdict ds-verdict--insufficient">
+          <span class="ds-verdict__glyph" aria-hidden="true">○</span>
+          <span class="ds-verdict__label">Insufficient evidence</span>
+        </span>
+      </p>
+
+      <h3>Checklist marks</h3>
+      <ul style="list-style: none; padding-left: 0;">
+        <li><span class="ds-check ds-check--pass" aria-hidden="true">✓</span> Quarterly consistency — pass</li>
+        <li><span class="ds-check ds-check--review" aria-hidden="true">▲</span> Notoriety ramp — review</li>
+        <li><span class="ds-check ds-check--fail" aria-hidden="true">✕</span> Primary-suspect robustness — fail</li>
+      </ul>
+    </section>
+
+    <!-- 6. Definition terms --------------------------------------------- -->
+    <section aria-labelledby="s-dfn">
+      <h2 id="s-dfn">Definition terms</h2>
+      <p class="ds-prose">
+        An <code>&lt;abbr&gt;</code> with a dotted underline. Hover or focus opens the definition;
+        <kbd>Escape</kbd> closes it. Every statistic is explained on first use, in plain words.
+      </p>
+      <p>
+        The
+        <span class="ds-dfn">
+          <abbr class="ds-dfn__term" tabindex="0" aria-describedby="dfn-prr" data-dfn title="Proportional reporting ratio">PRR</abbr>
+          <span class="ds-dfn__pop" role="tooltip" id="dfn-prr">
+            Proportional reporting ratio. How much more often a reaction is reported with this drug
+            than with all other drugs, proportionally. A screening statistic, not a risk.
+          </span>
+        </span>
+        is computed over the
+        <span class="ds-dfn">
+          <abbr class="ds-dfn__term" tabindex="0" aria-describedby="dfn-bg" data-dfn title="Full background">full background</abbr>
+          <span class="ds-dfn__pop" role="tooltip" id="dfn-bg">
+            All current reports in the corpus, not only the reports that mention this drug.
+          </span>
+        </span>
+        and paired with the
+        <span class="ds-dfn">
+          <abbr class="ds-dfn__term" tabindex="0" aria-describedby="dfn-ror" data-dfn title="Reporting odds ratio">ROR</abbr>
+          <span class="ds-dfn__pop" role="tooltip" id="dfn-ror">
+            Reporting odds ratio with a 95% confidence interval; the lower bound has to stay above 1
+            for a pair to be screened.
+          </span>
+        </span>.
+      </p>
+    </section>
+
+    <!-- 7. Stat line ---------------------------------------------------- -->
+    <section aria-labelledby="s-stat">
+      <h2 id="s-stat">Stat line</h2>
+      <p class="ds-prose">
+        Numbers without the tile wall: one rule above, one below, a label, the figure and the
+        comparison that gives it meaning.
+      </p>
+      <dl class="ds-statline">
+        <div class="ds-statline__item">
+          <dt class="ds-statline__label">Reports compared</dt>
+          <dd class="ds-statline__value num">2,831,775</dd>
+          <dd class="ds-statline__note">Every current report in the corpus (fixture figure)</dd>
+        </div>
+        <div class="ds-statline__item">
+          <dt class="ds-statline__label">Screened pairs</dt>
+          <dd class="ds-statline__value num">1,735,502</dd>
+          <dd class="ds-statline__note">Pairs passing all three screening rules</dd>
+        </div>
+        <div class="ds-statline__item">
+          <dt class="ds-statline__label">Primary-suspect pairs</dt>
+          <dd class="ds-statline__value num">204,801</dd>
+          <dd class="ds-statline__note">Sensitivity analysis only</dd>
+        </div>
+      </dl>
+    </section>
+
+    <!-- 8. Disclosure --------------------------------------------------- -->
+    <section aria-labelledby="s-disc">
+      <h2 id="s-disc">Disclosure</h2>
+      <p class="ds-prose">Native <code>&lt;details&gt;</code> for method detail: works without JavaScript and keeps the page calm.</p>
+      <details class="ds-disclosure">
+        <summary>How this was computed</summary>
+        <div class="ds-disclosure__body">
+          <p>
+            The 2×2 table is <em>a</em> = reports with the drug and the reaction, <em>b</em> = the
+            drug without the reaction, <em>c</em> = the reaction without the drug, <em>d</em> =
+            neither. PRR = [a/(a+b)] / [c/(c+d)]. χ² uses Yates' correction; the ROR interval is
+            Woolf's. Exact numbers appear here on the pages that use them.
+          </p>
+        </div>
+      </details>
+      <details class="ds-disclosure">
+        <summary>What this does not tell you</summary>
+        <div class="ds-disclosure__body">
+          <p>Reporting rates are not incidence, and disproportionality is not causation.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 9. States ------------------------------------------------------ -->
+    <section aria-labelledby="s-states">
+      <h2 id="s-states">Loading, empty and error</h2>
+
+      <h3>Loading</h3>
+      <div aria-hidden="true" style="max-width: 40ch;">
+        <span class="ds-skeleton ds-skeleton--shimmer ds-skeleton--text" style="width: 60%;"></span>
+        <span class="ds-skeleton ds-skeleton--shimmer ds-skeleton--text"></span>
+        <span class="ds-skeleton ds-skeleton--shimmer ds-skeleton--text"></span>
+        <span class="ds-skeleton ds-skeleton--shimmer ds-skeleton--chart" style="display: block; margin-top: var(--s-3);"></span>
+      </div>
+      <p class="ds-meta">Skeletons mirror the shape of the content that is coming. No spinners.</p>
+
+      <h3>Empty</h3>
+      <div class="ds-state">
+        <p class="ds-state__kicker">No results</p>
+        <p class="ds-state__title">Nothing matches these filters</p>
+        <p class="ds-state__body">
+          No screened pair here has at least this many cases. Widening the filter is the next step;
+          the numbers are unchanged by it.
+        </p>
+        <a class="ds-btn ds-state__action" href="#">Clear the filters</a>
+      </div>
+
+      <h3>Error</h3>
+      <div class="ds-state ds-state--error" role="alert">
+        <p class="ds-state__kicker">Could not load</p>
+        <p class="ds-state__title">The query did not return</p>
+        <p class="ds-state__body">
+          The database is reachable but the request failed. Nothing has been guessed or filled in.
+        </p>
+        <a class="ds-btn ds-state__action" href="#">Try again</a>
+      </div>
+    </section>
+
+    <!-- 10. Charts ----------------------------------------------------- -->
+    <section aria-labelledby="s-charts">
+      <h2 id="s-charts">Charts</h2>
+      <p class="ds-prose">
+        Hand-written SVG, one shared module. Nice ticks, labelled axes with units, light horizontal
+        rules only, threshold lines annotated, log scale for ratios. Each chart states its numbers
+        in a text summary and offers “view as table”. Values below are fixtures.
+      </p>
+
+      <h3>Line, with a threshold</h3>
+      <div id="chart-line"></div>
+
+      <h3>Bars with a line overlay</h3>
+      <div id="chart-bars"></div>
+
+      <h3>Dot-and-whisker on a log axis</h3>
+      <div id="chart-forest"></div>
+
+      <h3>Small multiples sharing one axis</h3>
+      <div id="chart-multiples"></div>
+
+      <h3>Sparkline</h3>
+      <p>Inline, no axes, one sentence of text for screen readers: <span id="spark-demo"></span> — used only inside tables and headers.</p>
+    </section>
+
+    <!-- 11. Notes ------------------------------------------------------ -->
+    <section aria-labelledby="s-notes">
+      <h2 id="s-notes">Rules of the system</h2>
+      <ul class="ds-prose">
+        <li>Components read tokens; a literal colour, size or radius in a component is a bug.</li>
+        <li>No pills except verdict labels. No glow, gradient text, coloured shadows, or icons above headings.</li>
+        <li>Corner radius stops at 4px. Rules are hairlines. Whitespace does the grouping.</li>
+        <li>One animation: the reveal on first view. <code>prefers-reduced-motion</code> removes it.</li>
+        <li>Every interactive element is reachable and visible under keyboard focus; the skip link is the first tab stop.</li>
+        <li>Colour is never the only carrier of meaning: verdicts have a glyph and a label.</li>
+        <li>Nothing in this system invents a number; empty states say so rather than showing a zero filler.</li>
+      </ul>
+      <p class="ds-note">
+        Loaded only on this page during Phase 2. The existing pages still use
+        <code>app/static/css/index.css</code> until they are rebuilt in Phase 3, when these three
+        stylesheets replace it.
+      </p>
+    </section>
+  </main>
+
+  <script src="/static/js/ds-charts.js"></script>
+  <script src="/static/js/ds.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var quarters = ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"];
+
+      window.DS.chart.line(document.getElementById("chart-line"), {
+        points: [
+          { x: quarters[0], y: 1.02 },
+          { x: quarters[1], y: 1.18 },
+          { x: quarters[2], y: 1.31 },
+          { x: quarters[3], y: 0.96 },
+          { x: quarters[4], y: 1.44 },
+          { x: quarters[5], y: 1.52 }
+        ],
+        yLabel: "PRR",
+        xLabel: "Quarter",
+        refs: [{ value: 2, label: "screening threshold 2" }, { value: 1, label: "no difference 1" }],
+        caption: "Sample line chart."
+      });
+
+      window.DS.chart.bars(document.getElementById("chart-bars"), {
+        bars: [
+          { x: quarters[0], y: 18 },
+          { x: quarters[1], y: 26 },
+          { x: quarters[2], y: 31 },
+          { x: quarters[3], y: 2, hollow: true },
+          { x: quarters[4], y: 44 },
+          { x: quarters[5], y: 51 }
+        ],
+        overlay: [
+          { x: quarters[0], y: 1.0 },
+          { x: quarters[1], y: 1.2 },
+          { x: quarters[2], y: 1.3 },
+          { x: quarters[3], y: 0.9 },
+          { x: quarters[4], y: 1.4 },
+          { x: quarters[5], y: 1.5 }
+        ],
+        yLabel: "Cases",
+        xLabel: "Quarter",
+        caption: "Sample bars. Hollow bar marks a quarter below the case floor; the line is the per-quarter ratio."
+      });
+
+      window.DS.chart.forest(document.getElementById("chart-forest"), {
+        rows: [
+          { label: "All suspect drugs", estimate: 1.42, lo: 1.28, hi: 1.58 },
+          { label: "Primary suspect only", estimate: 1.61, lo: 1.33, hi: 1.94 },
+          { label: "Excluding co-reported drug", estimate: 1.12, lo: 0.94, hi: 1.33, hollow: true }
+        ],
+        caption: "Sample forest plot.",
+        xLabel: "PRR (log scale)"
+      });
+
+      window.DS.chart.smallMultiples(document.getElementById("chart-multiples"), {
+        panels: [
+          {
+            title: "REACTION Y",
+            bars: [{ x: "Q1", y: 12 }, { x: "Q2", y: 18 }, { x: "Q3", y: 9 }],
+            xLabel: "Quarter",
+            yLabel: "Cases"
+          },
+          {
+            title: "REACTION Z",
+            bars: [{ x: "Q1", y: 4 }, { x: "Q2", y: 2, hollow: true }, { x: "Q3", y: 7 }],
+            xLabel: "Quarter"
+          }
+        ],
+        caption: "Sample small multiples."
+      });
+
+      window.DS.chart.sparkline(document.getElementById("spark-a"), { values: [12, 18, 9, 14, 22] });
+      window.DS.chart.sparkline(document.getElementById("spark-b"), { values: [4, 2, 7, 9, 6] });
+      window.DS.chart.sparkline(document.getElementById("spark-c"), { values: [1, 1, 0, 2, 1] });
+      window.DS.chart.sparkline(document.getElementById("spark-demo"), { values: [3, 5, 4, 8, 6, 9] });
+
+      document.querySelectorAll("[data-theme-set]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          var value = button.getAttribute("data-theme-set");
+          if (value === "system") {
+            document.documentElement.removeAttribute("data-theme");
+          } else {
+            document.documentElement.setAttribute("data-theme", value);
+          }
+          document.querySelectorAll("[data-theme-set]").forEach(function (other) {
+            other.setAttribute("aria-pressed", other === button ? "true" : "false");
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

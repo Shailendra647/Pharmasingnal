@@ -250,6 +250,17 @@ def data_quality_page():
                            active_nav="quality")
 
 
+@pages_bp.get("/styleguide")
+def styleguide_page():
+    # Phase 2: hidden reference page for the design system. Deliberately not
+    # linked from the navigation and marked noindex; it reads no database.
+    response = current_app.response_class(
+        render_template("styleguide.html"), mimetype="text/html"
+    )
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
 # ============================================================================
 # Error Handling & Factory
 # ============================================================================
