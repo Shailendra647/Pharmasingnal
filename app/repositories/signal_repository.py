@@ -531,6 +531,124 @@ def search_drugs(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
         return [dict(r) for r in cur.fetchall()]
 
 
+# ---------------------------------------------------------------------------
+# Phase 3: page data (home colophon, drug reaction table)
+# ---------------------------------------------------------------------------
+
+# Utilization/administration outcomes are not adverse events: a label lists no
+# side effect for "OFF LABEL USE", so they must not sit in a table of reactions
+# by default. Same list the confounding probe treats as non-events.
+DRUG_REACTION_SORTS = {"a": "a", "prr": "prr", "event": "event",
+                       "chi_square": "chi_square"}
+
+
+def admin_terms() -> list[str]:
+    """MedDRA terms that report utilization, not a reaction."""
+    from app.statistics.confounding import NON_ADVERSE_EVENT_TERMS
+    return sorted(NON_ADVERSE_EVENT_TERMS)
+
+
+def corpus_facts(conn) -> dict[str, Any]:
+    """Live corpus facts for the footer colophon. Never a stored snapshot."""
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM cases WHERE is_current) AS cases_current,
+                (SELECT array_agg(q ORDER BY q) FROM (
+                    SELECT DISTINCT source_quarter AS q
+                    FROM cases WHERE is_current
+                ) t) AS quarters,
+                (SELECT MAX(finished_at) FROM ingest_runs
+                  WHERE status = 'succeeded') AS refreshed_at,
+                (SELECT COUNT(*) FROM signal_scores
+                  WHERE period = 'all' AND NOT primary_suspect_mode) AS pairs,
+                (SELECT COUNT(*) FROM signal_scores
+                  WHERE period = 'all' AND NOT primary_suspect_mode
+                    AND prr_screen) AS screened_pairs
+            """
+        )
+        return dict(cur.fetchone())
+
+
+def list_drug_reactions(
+    conn,
+    drug: str,
+    *,
+    sort_by: str = "a",
+    order: str = "desc",
+    min_cases: int = 3,
+    page: int = 1,
+    page_size: int = 25,
+    include_admin_terms: bool = False,
+    quarters: list[str] | None = None,
+) -> dict[str, Any]:
+    """One page of a drug's PRR-screened reactions, filtered in SQL.
+
+    The table is the naive list this project argues about, so the filter
+    defaults are the honest ones: screened pairs only, at least the case
+    floor, utilization terms hidden until asked for.
+    """
+    column = DRUG_REACTION_SORTS.get(sort_by, "a")
+    direction = "ASC" if order == "asc" else "DESC"
+    where = ["drug = %s", "period = 'all'", "NOT primary_suspect_mode",
+             "prr_screen", "a >= %s"]
+    params: list[Any] = [drug.strip().upper(), min_cases]
+    if not include_admin_terms:
+        where.append("event <> ALL(%s)")
+        params.append(admin_terms())
+    where_sql = " AND ".join(where)
+
+    offset = (page - 1) * page_size
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}", params)
+        total = cur.fetchone()["total"]
+
+        cur.execute(
+            f"""
+            SELECT signal_id, event, a, case_count, prr, prr_lower, prr_upper,
+                   ror, chi_square, quarters_observed, quarters_screening
+            FROM signal_scores
+            WHERE {where_sql}
+            ORDER BY {column} {direction} NULLS LAST, event ASC
+            LIMIT %s OFFSET %s
+            """,
+            params + [page_size, offset],
+        )
+        rows = [dict(row) for row in cur.fetchall()]
+
+        series: dict[str, dict[str, int]] = {}
+        if rows:
+            cur.execute(
+                """
+                SELECT event, quarter, a
+                FROM signal_quarterly
+                WHERE drug = %s AND NOT primary_suspect_mode AND event = ANY(%s)
+                """,
+                (drug.strip().upper(), [row["event"] for row in rows]),
+            )
+            for row in cur.fetchall():
+                series.setdefault(row["event"], {})[row["quarter"]] = row["a"]
+
+    # Zero-fill every quarter so each sparkline shares one x axis.
+    axis = list(quarters or [])
+    for row in rows:
+        counts = series.get(row["event"], {})
+        row["quarterly"] = [{"quarter": q, "cases": int(counts.get(q, 0))} for q in axis]
+
+    return {
+        "rows": rows,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": max(1, math.ceil(total / page_size)) if total else 1,
+        "min_cases": min_cases,
+        "sort_by": sort_by,
+        "order": order,
+        "include_admin_terms": include_admin_terms,
+    }
+
+
 def search_events(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
     """Autocomplete search for adverse event terms."""
     q_clean = query.strip().upper()

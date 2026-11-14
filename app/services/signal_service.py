@@ -185,3 +185,72 @@ class SignalService:
             "focus_drugs": focus,
             "note": "Analysis filter only; never used as the statistical background (spec §5, Rule 6)."
         }
+    # ------------------------------------------------------------------
+    # Phase 3: page data
+    # ------------------------------------------------------------------
+    def get_corpus_facts(self) -> dict[str, Any]:
+        """Live corpus facts for the footer colophon and page headers."""
+        conn = repo.connect(self.database_url)
+        try:
+            facts = repo.corpus_facts(conn)
+        finally:
+            conn.close()
+        facts["quarters"] = list(facts.get("quarters") or [])
+        facts["quarter_first"] = facts["quarters"][0] if facts["quarters"] else None
+        facts["quarter_last"] = facts["quarters"][-1] if facts["quarters"] else None
+        return facts
+
+    def get_drug_reactions(
+        self,
+        drug: str,
+        *,
+        sort_by: str = "a",
+        order: str = "desc",
+        min_cases: int | str = 3,
+        page: int | str = 1,
+        page_size: int = 25,
+        include_admin_terms: bool = False,
+        quarters: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """One page of a drug's screened reactions, sanitized and filtered."""
+        if sort_by not in repo.DRUG_REACTION_SORTS:
+            sort_by = "a"
+        order = "asc" if str(order).lower() == "asc" else "desc"
+        try:
+            min_cases = max(1, int(min_cases))
+        except (TypeError, ValueError):
+            min_cases = 3
+        try:
+            page = max(1, int(page))
+        except (TypeError, ValueError):
+            page = 1
+
+        conn = repo.connect(self.database_url)
+        try:
+            result = repo.list_drug_reactions(
+                conn,
+                drug,
+                sort_by=sort_by,
+                order=order,
+                min_cases=min_cases,
+                page=page,
+                page_size=page_size,
+                include_admin_terms=include_admin_terms,
+                quarters=quarters,
+            )
+        finally:
+            conn.close()
+        # A page past the end clamps to the last page instead of showing an
+        # empty table for a valid filter.
+        if page > result["pages"]:
+            return self.get_drug_reactions(
+                drug,
+                sort_by=sort_by,
+                order=order,
+                min_cases=min_cases,
+                page=result["pages"],
+                page_size=page_size,
+                include_admin_terms=include_admin_terms,
+                quarters=quarters,
+            )
+        return result
