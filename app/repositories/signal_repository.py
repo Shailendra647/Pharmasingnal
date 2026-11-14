@@ -649,19 +649,88 @@ def list_drug_reactions(
     }
 
 
-def search_events(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
-    """Autocomplete search for adverse event terms."""
-    q_clean = query.strip().upper()
+# ---------------------------------------------------------------------------
+# Phase 3.3: signal detail evidence
+# ---------------------------------------------------------------------------
+
+def get_pair_quarterly(conn, drug: str, event: str) -> list[dict[str, Any]]:
+    """Quarter-ascending series for one pair: a, drug cases, event cases, N.
+
+    The quarterly PRR needs all four populations for the same quarter, and
+    signal_quarterly only stores the co-occurrence count, so the drug total,
+    event total and background N are counted live from the current cases.
+    """
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """
-            SELECT event, COUNT(*) AS signal_count, MAX(a) AS max_cases
-            FROM signal_scores
-            WHERE event ILIKE %s AND period = 'all' AND NOT primary_suspect_mode
-            GROUP BY event
-            ORDER BY max_cases DESC
+            WITH q AS (
+                SELECT DISTINCT source_quarter AS quarter
+                FROM cases WHERE is_current
+            ),
+            d AS (
+                SELECT c.source_quarter AS quarter, COUNT(DISTINCT cd.primaryid) AS n
+                FROM case_drugs cd
+                JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
+                WHERE cd.drug_normalized = %s
+                GROUP BY 1
+            ),
+            e AS (
+                SELECT c.source_quarter AS quarter, COUNT(DISTINCT ce.primaryid) AS n
+                FROM case_events ce
+                JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
+                WHERE ce.event_term = %s
+                GROUP BY 1
+            ),
+            p AS (
+                SELECT source_quarter AS quarter, COUNT(*) AS n
+                FROM cases WHERE is_current GROUP BY 1
+            )
+            SELECT q.quarter,
+                   COALESCE(sq.a, 0) AS a,
+                   COALESCE(d.n, 0) AS drug_cases,
+                   COALESCE(e.n, 0) AS event_cases,
+                   COALESCE(p.n, 0) AS population_cases
+            FROM q
+            JOIN p ON p.quarter = q.quarter
+            LEFT JOIN d ON d.quarter = q.quarter
+            LEFT JOIN e ON e.quarter = q.quarter
+            LEFT JOIN signal_quarterly sq
+                   ON sq.quarter = q.quarter
+                  AND sq.drug = %s
+                  AND sq.event = %s
+                  AND NOT sq.primary_suspect_mode
+            ORDER BY q.quarter ASC
+            """,
+            (drug.strip().upper(), event.strip().upper(),
+             drug.strip().upper(), event.strip().upper()),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
+def get_co_events(conn, drug: str, event: str, limit: int = 10) -> list[dict[str, Any]]:
+    """Most frequent other reactions in the cases where drug and event co-occur."""
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            WITH pair AS (
+                SELECT cd.primaryid
+                FROM case_drugs cd
+                JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
+                WHERE cd.drug_normalized = %s
+                  AND EXISTS (
+                      SELECT 1 FROM case_events ce
+                      WHERE ce.primaryid = cd.primaryid AND ce.event_term = %s
+                  )
+            )
+            SELECT ce.event_term AS event, COUNT(DISTINCT ce.primaryid) AS cases
+            FROM case_events ce
+            JOIN pair ON pair.primaryid = ce.primaryid
+            WHERE ce.event_term <> %s
+            GROUP BY 1
+            ORDER BY cases DESC, event ASC
             LIMIT %s
             """,
-            (f"%{q_clean}%", max(1, min(50, limit))),
+            (drug.strip().upper(), event.strip().upper(),
+             event.strip().upper(), max(1, min(50, limit))),
         )
-        return [dict(r) for r in cur.fetchall()]
+        return [dict(row) for row in cur.fetchall()]

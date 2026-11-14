@@ -254,3 +254,185 @@ class SignalService:
                 quarters=quarters,
             )
         return result
+    # ------------------------------------------------------------------
+    # Phase 3.3: signal detail page
+    # ------------------------------------------------------------------
+    def get_signal_page(self, signal_id: int) -> tuple[dict[str, Any] | None, int]:
+        """Everything the signal page prints, composed from existing modules.
+
+        The verdict here is the quarterly-history verdict from
+        app.statistics.qprofile (an already-tested module), plus the checks
+        this page can measure from signal_scores. Submission-burst,
+        notoriety-ramp, confounding and label status belong to the verdict
+        layer; they are named on the page as not evaluated rather than guessed.
+        """
+        from app.statistics import qprofile
+
+        detail, status = self.get_signal_detail(signal_id)
+        if status != 200 or not detail:
+            return detail, status
+
+        conn = repo.connect(self.database_url)
+        try:
+            rows = repo.get_pair_quarterly(conn, detail["drug"], detail["event"])
+            co_events = repo.get_co_events(conn, detail["drug"], detail["event"], 10)
+        finally:
+            conn.close()
+
+        series = []
+        for row in rows:
+            series.append({
+                **row,
+                "prr": qprofile.quarter_prr(
+                    int(row["a"]), int(row["drug_cases"]),
+                    int(row["event_cases"]), int(row["population_cases"]),
+                ),
+            })
+
+        verdict = qprofile.profile_verdict(series, detail.get("prr"))
+
+        # % of the pair's cases in which each co-reported event appears.
+        pair_cases = int(detail.get("a") or 0)
+        for row in co_events:
+            row["share_pct"] = (
+                round(100.0 * row["cases"] / pair_cases, 1) if pair_cases else None
+            )
+
+        detail["quarterly_series"] = series
+        detail["quarters"] = [row["quarter"] for row in series]
+        detail["series_cases"] = [int(row["a"]) for row in series]
+        detail["series_prr"] = [
+            (round(row["prr"], 4) if row["prr"] is not None else None) for row in series
+        ]
+        detail["forest_rows"] = _forest_rows(detail)
+        detail["verdict"] = verdict
+        detail["co_events"] = co_events
+        detail["checks"] = self._signal_checks(detail, verdict, series)
+        detail["verdict_view"] = _verdict_view(verdict, len(series))
+        return detail, 200
+
+    @staticmethod
+    def _signal_checks(detail: dict[str, Any], verdict: dict[str, Any],
+                       series: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        checks: list[dict[str, Any]] = []
+
+        verdict_state = {
+            "consistent": "pass",
+            "mixed": "review",
+            "elevation_is_new": "review",
+            "insufficient": "insufficient",
+        }.get(verdict.get("verdict"), "insufficient")
+        evaluable = verdict.get("quarters_evaluable", 0)
+        checks.append({
+            "key": "quarterly_consistency",
+            "label": "Quarterly consistency",
+            "state": verdict_state,
+            "measured": (
+                f"elevated in {verdict.get('quarters_elevated', 0)} of "
+                f"{evaluable} evaluable quarters"
+                if evaluable else "no evaluable quarters"
+            ),
+        })
+
+        a = int(detail.get("a") or 0)
+        screened = bool(detail.get("prr_screen")) and bool(detail.get("ror_screen"))
+        checks.append({
+            "key": "screening",
+            "label": "Screening rules",
+            "state": "pass" if screened and a >= 3 else "review",
+            "measured": (
+                f"PRR {'≥' if detail.get('prr_screen') else '<'} 2, "
+                f"ROR {'≥' if detail.get('ror_screen') else '<'} 1, "
+                f"χ² {detail.get('chi_square'):.1f} (≥ 4), a = {a:,}"
+                if detail.get("chi_square") is not None
+                else f"a = {a:,}"
+            ),
+        })
+
+        counterpart = detail.get("sensitivity_counterpart")
+        if counterpart and counterpart.get("prr") is not None:
+            agree = bool(counterpart.get("prr_screen"))
+            checks.append({
+                "key": "primary_suspect",
+                "label": "Primary-suspect robustness",
+                "state": "pass" if agree else "review",
+                "measured": (
+                    f"primary-suspect PRR {counterpart['prr']:.2f} "
+                    f"({'still screens' if agree else 'does not screen'})"
+                ),
+            })
+        else:
+            checks.append({
+                "key": "primary_suspect",
+                "label": "Primary-suspect robustness",
+                "state": "insufficient",
+                "measured": "no primary-suspect analysis stored for this pair",
+            })
+        return checks
+
+
+def _forest_rows(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    """The four intervals the evidence chart plots, all from stored values."""
+    rows: list[dict[str, Any]] = []
+
+    def add(label: str, estimate, lo, hi) -> None:
+        if estimate is None or lo is None or hi is None:
+            return
+        rows.append({"label": label, "estimate": float(estimate),
+                     "lo": float(lo), "hi": float(hi)})
+
+    add("PRR — all suspect", detail.get("prr"),
+        detail.get("prr_lower"), detail.get("prr_upper"))
+    add("ROR — all suspect", detail.get("ror"),
+        detail.get("ror_lower"), detail.get("ror_upper"))
+    counterpart = detail.get("sensitivity_counterpart") or {}
+    if counterpart:
+        add("PRR — primary suspect", counterpart.get("prr"),
+            counterpart.get("prr_lower"), counterpart.get("prr_upper"))
+        add("ROR — primary suspect", counterpart.get("ror"),
+            counterpart.get("ror_lower"), counterpart.get("ror_upper"))
+    return rows
+
+
+def _verdict_view(verdict: dict[str, Any], quarters: int) -> dict[str, Any]:
+    """Human verdict label + one sentence, from qprofile's own metrics."""
+    kind = verdict.get("verdict")
+    evaluable = verdict.get("quarters_evaluable", 0)
+    elevated = verdict.get("quarters_elevated", 0)
+    below = verdict.get("quarters_below_background", 0)
+    if kind == "consistent":
+        return {
+            "label": "Consistent across quarters",
+            "modifier": "consistent",
+            "sentence": (
+                f"Quarterly PRR cleared 2 in all {evaluable} quarters with enough "
+                "exposure to judge, so the pooled figure is not carried by one quarter."
+            ),
+        }
+    if kind == "elevation_is_new":
+        return {
+            "label": "Elevation is recent",
+            "modifier": "review",
+            "sentence": (
+                f"The pooled PRR is elevated, but {below} of {evaluable} quarters sat "
+                "at or below background and the elevation appears only at the end of "
+                "the window."
+            ),
+        }
+    if kind == "mixed":
+        return {
+            "label": "Mixed across quarters",
+            "modifier": "review",
+            "sentence": (
+                f"Quarterly PRR cleared 2 in {elevated} of {evaluable} quarters and did "
+                "not in the others; read the series before the pooled value."
+            ),
+        }
+    return {
+        "label": "Insufficient quarterly history",
+        "modifier": "insufficient",
+        "sentence": (
+            f"Only {evaluable} of {quarters} quarters have enough drug exposure for a "
+            "quarterly PRR, so the history cannot support or undercut the pooled figure."
+        ),
+    }

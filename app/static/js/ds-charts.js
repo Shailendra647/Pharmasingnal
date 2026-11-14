@@ -874,12 +874,145 @@
     return container;
   }
 
+
+  /* Two stacked panels on ONE x axis: case counts above, the pair's
+     per-quarter PRR below. Mixing the two on a single y axis would make both
+     unreadable (cases in thousands, ratios around 8), so they share x only.
+     Bars below the case floor are hollow. The pooled PRR is a dashed rule. */
+  function quarterly(container, spec) {
+    var quarters = spec.quarters || [];
+    var cases = spec.cases || [];
+    var ratios = spec.prr || [];
+    var floor = spec.floor === undefined ? 3 : spec.floor;
+    var pooled = Number(spec.pooled);
+    var width = 640;
+    var topH = 120;
+    var gap = 18;
+    var lineH = 78;
+    var bottom = 26;
+    var height = 10 + topH + gap + lineH + bottom;
+
+    var frame = figure(container, {
+      caption: spec.caption,
+      summary: spec.summary || autoQuarterlySummary(quarters, cases, ratios, pooled)
+    });
+
+    var caseTicks = niceTicks(0, Math.max.apply(null, cases.concat([1])), 3);
+    var caseMax = caseTicks[caseTicks.length - 1];
+    var caseLabels = caseTicks.map(function (v) { return format(v); });
+    var left = Math.max.apply(null, caseLabels.map(function (label) {
+      return measureText(label, 11);
+    })) + 14;
+
+    var plotW = width - left - 16;
+    var band = quarters.length ? plotW / quarters.length : plotW;
+    var svg = newSvg(frame.mount, frame.capId, spec.ariaLabel, height);
+
+    function xCenter(index) { return left + band * (index + 0.5); }
+
+    // --- case bars -----------------------------------------------------
+    caseTicks.forEach(function (tick) {
+      var y = 10 + topH - (tick / (caseMax || 1)) * topH;
+      svg.appendChild(svgEl("line", { class: "ds-chart__grid", x1: left, x2: width - 16, y1: y, y2: y }));
+      var label = svgEl("text", { class: "ds-chart__tick", x: left - 6, y: y + 3.5, "text-anchor": "end" });
+      label.textContent = format(tick);
+      svg.appendChild(label);
+    });
+
+    quarters.forEach(function (quarter, index) {
+      var value = Number(cases[index] || 0);
+      var barH = (value / (caseMax || 1)) * topH;
+      var barW = Math.max(2, band * 0.46);
+      svg.appendChild(svgEl("rect", {
+        class: "ds-bar" + (value < floor ? " ds-bar--hollow" : ""),
+        x: (xCenter(index) - barW / 2).toFixed(1),
+        y: (10 + topH - barH).toFixed(1),
+        width: barW.toFixed(1),
+        height: Math.max(0.5, barH).toFixed(1)
+      }));
+    });
+
+    var casesLabel = svgEl("text", { class: "ds-chart__axis-label", x: 0, y: 10 + 8 });
+    casesLabel.textContent = spec.yLabel || "Cases";
+    svg.appendChild(casesLabel);
+
+    // --- quarterly PRR panel -------------------------------------------
+    var lineTop = 10 + topH + gap;
+    var ratioValues = ratios.filter(function (value) { return isFinite(value); });
+    var ratioMax = Math.max.apply(null, ratioValues.concat([2.4, pooled + 0.4]));
+    ratioMax = Math.ceil(ratioMax * 1.1 * 2) / 2;
+
+    [1, 2].forEach(function (ref) {
+      if (ref > ratioMax) return;
+      var y = lineTop + lineH - (ref / ratioMax) * lineH;
+      svg.appendChild(svgEl("line", { class: "ds-chart__grid", x1: left, x2: width - 16, y1: y, y2: y }));
+      var label = svgEl("text", { class: "ds-chart__tick", x: width - 16, y: y - 4, "text-anchor": "end" });
+      label.textContent = ref === 2 ? "2 (screen)" : "1 (no difference)";
+      svg.appendChild(label);
+    });
+
+    if (isFinite(pooled)) {
+      var py = lineTop + lineH - (pooled / ratioMax) * lineH;
+      svg.appendChild(svgEl("line", {
+        class: "ds-ref-line", x1: left, x2: width - 16, y1: py, y2: py
+      }));
+      var pooledLabel = svgEl("text", { class: "ds-chart__tick", x: left + 4, y: py - 4 });
+      pooledLabel.textContent = "pooled PRR " + format(pooled, 2);
+      svg.appendChild(pooledLabel);
+    }
+
+    var path = "";
+    ratios.forEach(function (value, index) {
+      if (!isFinite(value)) return;
+      var y = lineTop + lineH - (value / ratioMax) * lineH;
+      path += (path ? " L" : "M") + xCenter(index).toFixed(1) + " " + y.toFixed(1);
+    });
+    if (path) svg.appendChild(svgEl("path", { class: "ds-series-line", d: path }));
+    ratios.forEach(function (value, index) {
+      if (!isFinite(value)) return;
+      var y = lineTop + lineH - (value / ratioMax) * lineH;
+      svg.appendChild(svgEl("circle", {
+        class: "ds-dot" + (Number(cases[index] || 0) < floor ? " ds-dot--hollow" : ""),
+        cx: xCenter(index).toFixed(1), cy: y.toFixed(1), r: 2.2
+      }));
+    });
+
+    var prrLabel = svgEl("text", { class: "ds-chart__axis-label", x: 0, y: lineTop + 8 });
+    prrLabel.textContent = "Quarterly PRR";
+    svg.appendChild(prrLabel);
+
+    // --- shared x labels ------------------------------------------------
+    quarters.forEach(function (quarter, index) {
+      var label = svgEl("text", {
+        class: "ds-chart__tick", x: xCenter(index).toFixed(1),
+        y: height - 8, "text-anchor": "middle"
+      });
+      label.textContent = quarter;
+      svg.appendChild(label);
+    });
+    if (spec.xLabel) xAxisLabel(svg, spec.xLabel, width, height);
+    return frame.figure;
+  }
+
+  function autoQuarterlySummary(quarters, cases, prr, pooled) {
+    var total = cases.reduce(function (sum, value) { return sum + Number(value || 0); }, 0);
+    var hollow = cases.filter(function (value) { return Number(value) < 3; }).length;
+    return (
+      total.toLocaleString("en-US") + " cases across " + quarters.length +
+      " quarters" + (hollow ? ", " + hollow + " of them below the 3-case floor" : "") +
+      "; quarterly PRR ranges " + format(Math.min.apply(null, prr.filter(isFinite)), 2) +
+      " to " + format(Math.max.apply(null, prr.filter(isFinite)), 2) +
+      (isFinite(pooled) ? "; pooled PRR " + format(pooled, 2) : "") + "."
+    );
+  }
+
   window.DS = window.DS || {};
   window.DS.chart = {
     line: line,
     bars: bars,
     forest: forest,
     sparkline: sparkline,
+    quarterly: quarterly,
     miniForest: miniForest,
     smallMultiples: smallMultiples,
     niceTicks: niceTicks,
