@@ -634,3 +634,9 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* The palette is closed with the hidden attribute, and an author `display`
+   rule outranks the UA sheet's [hidden] rule, so it needs this guard. */
+.ds-command-dialog[hidden] {
+  display: none;
+}
