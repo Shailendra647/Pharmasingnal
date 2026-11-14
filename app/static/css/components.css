@@ -510,30 +510,30 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ds-chart .ds-grid-line {
+:is(.ds-chart, .ds-spark) .ds-grid-line {
   stroke: var(--chart-grid);
   stroke-width: 1;
   shape-rendering: crispEdges;
 }
 
-.ds-chart .ds-axis-line {
+:is(.ds-chart, .ds-spark) .ds-axis-line {
   stroke: var(--rule-2);
   stroke-width: 1;
   shape-rendering: crispEdges;
 }
 
-.ds-chart .ds-ref-line {
+:is(.ds-chart, .ds-spark) .ds-ref-line {
   stroke: var(--chart-ref);
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
 
-.ds-chart .ds-ref-label {
+:is(.ds-chart, .ds-spark) .ds-ref-label {
   fill: var(--chart-ref);
   font-size: 10px;
 }
 
-.ds-chart .ds-series-line {
+:is(.ds-chart, .ds-spark) .ds-series-line {
   fill: none;
   stroke: var(--chart-line);
   stroke-width: 1.75;
@@ -541,42 +541,42 @@
   stroke-linecap: round;
 }
 
-.ds-chart .ds-series-line--muted {
+:is(.ds-chart, .ds-spark) .ds-series-line--muted {
   stroke: var(--chart-line-2);
   stroke-dasharray: 4 3;
 }
 
-.ds-chart .ds-series-area {
+:is(.ds-chart, .ds-spark) .ds-series-area {
   fill: var(--chart-fill);
   stroke: none;
 }
 
-.ds-chart .ds-bar {
+:is(.ds-chart, .ds-spark) .ds-bar {
   fill: var(--chart-line);
 }
 
-.ds-chart .ds-bar--hollow {
+:is(.ds-chart, .ds-spark) .ds-bar--hollow {
   fill: none;
   stroke: var(--chart-line-2);
   stroke-width: 1;
 }
 
-.ds-chart .ds-dot {
+:is(.ds-chart, .ds-spark) .ds-dot {
   fill: var(--chart-line);
 }
 
-.ds-chart .ds-dot--hollow {
+:is(.ds-chart, .ds-spark) .ds-dot--hollow {
   fill: var(--paper);
   stroke: var(--chart-line-2);
   stroke-width: 1.25;
 }
 
-.ds-chart .ds-whisker {
+:is(.ds-chart, .ds-spark) .ds-whisker {
   stroke: var(--chart-line-2);
   stroke-width: 1.25;
 }
 
-.ds-chart .ds-threshold-line {
+:is(.ds-chart, .ds-spark) .ds-threshold-line {
   stroke: var(--chart-ref);
   stroke-width: 1;
   stroke-dasharray: 2 4;

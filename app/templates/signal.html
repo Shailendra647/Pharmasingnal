@@ -89,13 +89,13 @@
   <div class="ds-evidence">
     <div>
       <h3>Ratio estimates</h3>
-      <div id="signal-forest"
+      <div class="ds-chart" id="signal-forest"
            data-rows='{{ signal.forest_rows|tojson }}'
            data-pooled="{{ signal.prr }}"></div>
     </div>
     <div>
       <h3>Quarter by quarter</h3>
-      <div id="signal-quarterly"
+      <div class="ds-chart" id="signal-quarterly"
            data-quarters='{{ signal.quarters|tojson }}'
            data-cases='{{ signal.series_cases|tojson }}'
            data-prr='{{ signal.series_prr|tojson }}'

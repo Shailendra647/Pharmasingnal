@@ -855,7 +855,7 @@
     });
     svg.appendChild(
       svgEl("line", {
-        class: "ds-ci__whisker",
+        class: "ds-whisker",
         x1: x(lo).toFixed(1),
         x2: x(hi).toFixed(1),
         y1: mid,
