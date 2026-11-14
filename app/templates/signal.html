@@ -1,0 +1,219 @@
+{% extends "ds_base.html" %}
+
+{% block title %}{{ signal.drug }} / {{ signal.event }} — signal {{ signal.signal_id }}{% endblock %}
+{% block meta_description %}Screening result for {{ signal.drug }} and {{ signal.event }}: the quarterly verdict, the disproportionality numbers in plain words, confidence intervals and the 2×2 arithmetic.{% endblock %}
+
+{% block content %}
+<nav class="ds-crumbs" aria-label="Breadcrumb">
+  <a href="/">Home</a> <span aria-hidden="true">/</span>
+  <a href="/signals">Signals</a> <span aria-hidden="true">/</span>
+  <a href="/drugs/{{ signal.drug }}">{{ signal.drug }}</a> <span aria-hidden="true">/</span>
+  <span aria-current="page">{{ signal.event }}</span>
+</nav>
+
+<header class="ds-page-header">
+  <p class="ds-eyebrow">
+    {{ 'Primary-suspect analysis' if signal.primary_suspect_mode else 'All suspect drugs' }}
+    &middot; signal #{{ signal.signal_id }}
+    &middot; {{ signal.period }}
+  </p>
+  <h1 class="ds-page-header__title">
+    <a href="/drugs/{{ signal.drug }}">{{ signal.drug }}</a>
+    <span aria-hidden="true">/</span>
+    <a href="/events/{{ signal.event }}">{{ signal.event }}</a>
+  </h1>
+  <p class="ds-page-header__standfirst">
+    {{ signal.a|number_format }} reports carry both the drug and the reaction.
+    The pooled PRR is {{ '%.2f'|format(signal.prr) if signal.prr is not none else 'not computed' }};
+    the question is whether that number survives its own history.
+  </p>
+  <div class="ds-meta">
+    <span class="ds-meta__item">PRR ≥ 2 &middot; χ² ≥ 4 &middot; a ≥ 3</span>
+    <span class="ds-meta__item">background N = {{ (signal.background_n or (signal.a + signal.b + signal.c + signal.d))|number_format }}</span>
+    <span class="ds-meta__item">{{ signal.quarters_screening }}/{{ signal.quarters_observed }} quarters at the case floor</span>
+  </div>
+</header>
+
+<section class="ds-verdict-panel" aria-labelledby="verdict-eyebrow">
+  <p class="ds-eyebrow" id="verdict-eyebrow">How far can you trust this?</p>
+  <div class="ds-verdict-panel__headline">
+    <span class="ds-verdict ds-verdict--{{ signal.verdict_view.modifier }}">
+      <span class="ds-verdict__glyph" aria-hidden="true">
+        {%- if signal.verdict_view.modifier == 'consistent' %}&#9679;
+        {%- elif signal.verdict_view.modifier == 'review' %}&#9650;
+        {%- else %}&#9675;{% endif -%}
+      </span>
+      <span class="ds-verdict__label">{{ signal.verdict_view.label }}</span>
+    </span>
+  </div>
+  <p class="ds-verdict-panel__sentence">{{ signal.verdict_view.sentence }}</p>
+
+  <ul class="ds-checks">
+    {% for check in signal.checks %}
+    {% set glyph = {'pass': '\u2713', 'review': '\u25b2', 'fail': '\u2715', 'insufficient': '\u25cb'}.get(check.state, '\u25cb') %}
+    {% set mark = 'pass' if check.state == 'pass' else ('fail' if check.state == 'fail' else 'review') %}
+    <li class="ds-checks__row">
+      <span class="ds-check ds-check--{{ mark }}" aria-hidden="true">{{ glyph }}</span>
+      <span class="ds-checks__label">{{ check.label }}</span>
+      <span class="ds-checks__measured">{{ check.measured }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <p class="ds-note">
+    Not scored on this page yet: submission bursts, notoriety ramps, confounding by
+    indication and label status. Until they are, this panel grades the quarterly history
+    and the screening arithmetic — and nothing it cannot measure.
+  </p>
+</section>
+
+<section class="ds-section" aria-labelledby="meaning-title">
+  <h2 id="meaning-title">What this number means</h2>
+  <p class="ds-prose">
+    In reports where <strong>{{ signal.drug }}</strong> is a suspect drug,
+    <strong>{{ signal.event }}</strong> is reported
+    <strong>{{ '%.2f'|format(signal.prr) if signal.prr is not none else '—' }}×</strong>
+    more often, proportionally, than in all other reports:
+    {{ signal.a|number_format }} reports carry both, {{ signal.b|number_format }} carry the
+    drug without the reaction, {{ signal.c|number_format }} carry the reaction without the
+    drug, and {{ signal.d|number_format }} carry neither.
+  </p>
+  <p class="ds-prose">
+    This compares reporting patterns. It does not measure how often the reaction happens,
+    and it does not establish that the drug caused anything.
+  </p>
+</section>
+
+<section class="ds-section" aria-labelledby="evidence-title">
+  <h2 id="evidence-title">Evidence</h2>
+  <div class="ds-evidence">
+    <div>
+      <h3>Ratio estimates</h3>
+      <div id="signal-forest"
+           data-rows='{{ signal.forest_rows|tojson }}'
+           data-pooled="{{ signal.prr }}"></div>
+    </div>
+    <div>
+      <h3>Quarter by quarter</h3>
+      <div id="signal-quarterly"
+           data-quarters='{{ signal.quarters|tojson }}'
+           data-cases='{{ signal.series_cases|tojson }}'
+           data-prr='{{ signal.series_prr|tojson }}'
+           data-pooled="{{ signal.prr }}"
+           data-floor="3"></div>
+    </div>
+  </div>
+</section>
+
+<section class="ds-section" aria-labelledby="computed-title">
+  <h2 id="computed-title">Arithmetic and screening</h2>
+  <details class="ds-disclosure" open>
+    <summary>How this was computed</summary>
+    <div class="ds-disclosure__body">
+      <table class="ds-two-by-two">
+        <caption class="ds-visually-hidden">2×2 contingency table for {{ signal.drug }} and {{ signal.event }}</caption>
+        <thead>
+          <tr>
+            <th scope="col"></th>
+            <th scope="col">{{ signal.event }}: yes</th>
+            <th scope="col">{{ signal.event }}: no</th>
+            <th scope="col">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">{{ signal.drug }}</th>
+            <td>{{ signal.a|number_format }} <span class="ds-visually-hidden">(a)</span></td>
+            <td>{{ signal.b|number_format }} <span class="ds-visually-hidden">(b)</span></td>
+            <td>{{ (signal.a + signal.b)|number_format }}</td>
+          </tr>
+          <tr>
+            <th scope="row">All other drugs</th>
+            <td>{{ signal.c|number_format }} <span class="ds-visually-hidden">(c)</span></td>
+            <td>{{ signal.d|number_format }} <span class="ds-visually-hidden">(d)</span></td>
+            <td>{{ (signal.c + signal.d)|number_format }}</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            <td>{{ (signal.a + signal.c)|number_format }}</td>
+            <td>{{ (signal.b + signal.d)|number_format }}</td>
+            <td>{{ (signal.a + signal.b + signal.c + signal.d)|number_format }}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <pre class="ds-formula">PRR = [a/(a+b)] / [c/(c+d)]
+    = [{{ signal.a }}/{{ signal.a + signal.b }}] / [{{ signal.c }}/{{ signal.c + signal.d }}]
+    = {{ '%.6f'|format(signal.a / (signal.a + signal.b)) }} / {{ '%.6f'|format(signal.c / (signal.c + signal.d)) }}
+    = {{ '%.4f'|format(signal.prr) if signal.prr is not none else 'not computed' }}</pre>
+
+      <p class="ds-meta">
+        PRR 95% CI {{ '%.2f'|format(signal.prr_lower) if signal.prr_lower is not none else '—' }}–{{ '%.2f'|format(signal.prr_upper) if signal.prr_upper is not none else '—' }}
+        &middot; ROR {{ '%.2f'|format(signal.ror) if signal.ror is not none else '—' }} ({{ '%.2f'|format(signal.ror_lower) if signal.ror_lower is not none else '—' }}–{{ '%.2f'|format(signal.ror_upper) if signal.ror_upper is not none else '—' }})
+        &middot; Yates χ² {{ signal.chi_square|number2 }}
+        &middot; {{ 'continuity-corrected' if signal.continuity_corrected else 'uncorrected' }}
+      </p>
+      <p class="ds-meta">
+        Screening:
+        PRR {{ 'passes' if signal.prr_screen else 'fails' }},
+        ROR {{ 'passes' if signal.ror_screen else 'fails' }},
+        case floor {{ 'met' if signal.a >= 3 else 'not met' }}.
+      </p>
+    </div>
+  </details>
+</section>
+
+<section class="ds-section" aria-labelledby="coevents-title">
+  <h2 id="coevents-title">What else those reports mention</h2>
+  <p class="ds-prose">
+    The other reactions in the {{ signal.a|number_format }} cases that carry both the drug
+    and the reaction. Shares are of those cases, so they do not add to 100%.
+  </p>
+  {% if signal.co_events %}
+  <div class="ds-table-wrap">
+    <table class="ds-table ds-table--compact">
+      <caption>Most frequent co-reported reactions in the pair's cases</caption>
+      <thead>
+        <tr>
+          <th scope="col">Reaction</th>
+          <th scope="col" class="num">Cases</th>
+          <th scope="col" class="num">Share of pair cases</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in signal.co_events %}
+        <tr>
+          <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+          <td class="num">{{ row.cases|number_format }}</td>
+          <td class="num">{{ '%.1f'|format(row.share_pct) if row.share_pct is not none else '—' }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="ds-state">
+    <p class="ds-state__kicker">Nothing to list</p>
+    <p class="ds-state__title">No co-reported reactions recorded</p>
+    <p class="ds-state__body">
+      The pair's cases carry no other reaction terms in the current corpus, so there is
+      nothing to compare. That is a fact about the records, not about the drug.
+    </p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="ds-section" aria-labelledby="cite-title">
+  <h2 id="cite-title">Cite, share, download</h2>
+  <div class="ds-actions">
+    <a href="/drugs/{{ signal.drug }}">{{ signal.drug }} profile</a>
+    <a href="/events/{{ signal.event }}">{{ signal.event }} profile</a>
+    <a href="/api/signals/{{ signal.signal_id }}">Download JSON</a>
+    <a href="{{ request.base_url }}">Permalink</a>
+    <button class="ds-btn" type="button" id="copy-citation" data-target="citation">Copy citation</button>
+  </div>
+  <div class="ds-citation" id="citation">PharmaSignal. {{ signal.drug }} / {{ signal.event }}, signal #{{ signal.signal_id }}. FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }}, refreshed {% if corpus.refreshed_at %}{{ corpus.refreshed_at.strftime('%d %B %Y') }}{% else %}never{% endif %}. N = {{ corpus.cases_current|number_format }} reports. {{ request.base_url }}</div>
+</section>
+{% endblock %}

@@ -495,3 +495,131 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* --- Signal detail ----------------------------------------------------- */
+
+.ds-verdict-panel {
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+  padding-block: var(--s-4) var(--s-5);
+  margin-block: var(--s-5) var(--s-6);
+}
+
+.ds-verdict-panel__headline {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-3);
+}
+
+.ds-verdict-panel__sentence {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  line-height: 1.4;
+  max-width: 54ch;
+  margin: 0 0 var(--s-4);
+}
+
+.ds-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 54rem;
+}
+
+.ds-checks__row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 14rem) minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: baseline;
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.ds-checks__label {
+  color: var(--ink);
+}
+
+.ds-checks__measured {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 46rem) {
+  .ds-checks__row {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+  }
+
+  .ds-checks__measured {
+    grid-column: 2;
+  }
+}
+
+.ds-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+
+@media (max-width: 62rem) {
+  .ds-evidence {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ds-two-by-two {
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-two-by-two th,
+.ds-two-by-two td {
+  border: 1px solid var(--rule);
+  padding: 0.35rem 0.6rem;
+  text-align: right;
+}
+
+.ds-two-by-two th:first-child,
+.ds-two-by-two td:first-child {
+  text-align: left;
+}
+
+.ds-two-by-two thead th {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.ds-formula {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  padding: var(--s-2) var(--s-3);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  margin: var(--s-2) 0 var(--s-3);
+}
+
+.ds-citation {
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  padding: var(--s-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: var(--s-2) 0;
+}
+
+.ds-actions {
+  display: flex;
+  gap: var(--s-4);
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-block: var(--s-4);
+  font-size: var(--fs-small);
+}

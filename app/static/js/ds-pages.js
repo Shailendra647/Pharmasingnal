@@ -67,8 +67,65 @@
     });
   }
 
+
+  function initSignal() {
+    if (!window.DS || !window.DS.chart) return;
+
+    var forest = document.getElementById("signal-forest");
+    if (forest) {
+      var rows = readJSON(forest, "data-rows");
+      if (rows.length) {
+        window.DS.chart.forest(forest, {
+          rows: rows,
+          xLabel: "Ratio (log scale)",
+          refs: [
+            { value: 1, label: "1 (no difference)" },
+            { value: 2, label: "2 (screen)" }
+          ],
+          caption: "PRR and ROR with 95% confidence intervals, all-suspect and primary-suspect."
+        });
+      } else {
+        forest.textContent = "No interval is stored for this pair.";
+      }
+    }
+
+    var quarterly = document.getElementById("signal-quarterly");
+    if (quarterly) {
+      var quarters = readJSON(quarterly, "data-quarters");
+      if (quarters.length) {
+        window.DS.chart.quarterly(quarterly, {
+          quarters: quarters,
+          cases: readJSON(quarterly, "data-cases"),
+          prr: readJSON(quarterly, "data-prr"),
+          pooled: Number(quarterly.getAttribute("data-pooled")),
+          floor: Number(quarterly.getAttribute("data-floor") || 3),
+          xLabel: "Quarter",
+          yLabel: "Cases",
+          caption: "Cases per quarter above; the pair's quarterly PRR below, on the same axis."
+        });
+      } else {
+        quarterly.textContent = "No quarterly history is stored for this pair.";
+      }
+    }
+
+    var copy = document.getElementById("copy-citation");
+    if (copy && navigator.clipboard) {
+      copy.addEventListener("click", function () {
+        var target = document.getElementById(copy.getAttribute("data-target"));
+        if (!target) return;
+        navigator.clipboard.writeText(target.textContent.trim()).then(function () {
+          copy.textContent = "Copied";
+          window.setTimeout(function () { copy.textContent = "Copy citation"; }, 2000);
+        }).catch(function () {
+          copy.textContent = "Copy failed";
+        });
+      });
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initVolume();
     initRows();
+    initSignal();
   });
 })();

@@ -221,10 +221,15 @@ def signals_page():
 
 @pages_bp.get("/signals/<int:signal_id>")
 def signal_detail_page(signal_id: int):
-    detail, status = _signal_service().get_signal_detail(signal_id)
+    # Phase 3.3: verdict first, then the number in plain words, the evidence,
+    # and the arithmetic — all composed by the service from existing modules.
+    service = _signal_service()
+    detail, status = service.get_signal_page(signal_id)
     if status != 200 or not detail:
         abort(404)
-    return render_template("signal_detail.html", signal=detail, active_nav="signals")
+    return render_template("signal.html", signal=detail,
+                           corpus=service.get_corpus_facts(),
+                           active_nav="signals")
 
 
 @pages_bp.get("/drugs/<drug>")
@@ -341,6 +346,18 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
             return str(val)
 
     app.jinja_env.filters["number_format"] = _number_format
+
+    def _number_2dp(val):
+        """Grouped two-decimal figure (chi-square, ratios) — never 5437.80."""
+        if val is None:
+            return "—"
+        try:
+            return f"{float(val):,.2f}"
+        except (TypeError, ValueError):
+            return str(val)
+
+    app.jinja_env.filters["number2"] = _number_2dp
+
 
     app.register_blueprint(api_bp)
     app.register_blueprint(pages_bp)
