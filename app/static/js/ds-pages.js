@@ -1,0 +1,74 @@
+/* ==========================================================================
+   PharmaSignal — page charts (Phase 3)
+   --------------------------------------------------------------------------
+   Pages declare their data in the markup (data-* JSON) and this file hands it
+   to the shared chart module. No query strings, no numbers invented here: the
+   server writes what it read from the database.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  function readJSON(node, name) {
+    try {
+      return JSON.parse(node.getAttribute(name) || "[]");
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function initVolume() {
+    var node = document.getElementById("drug-volume");
+    if (!node || !window.DS || !window.DS.chart) return;
+    var points = readJSON(node, "data-points");
+    if (!points.length) {
+      node.textContent = "No quarterly reports recorded for this drug.";
+      return;
+    }
+    var total = points.reduce(function (sum, point) {
+      return sum + Number(point.cases || 0);
+    }, 0);
+    var peak = points.reduce(function (best, point) {
+      return Number(point.cases) > Number(best.cases) ? point : best;
+    }, points[0]);
+    window.DS.chart.bars(node, {
+      bars: points.map(function (point) {
+        return { x: point.quarter, y: Number(point.cases) };
+      }),
+      yLabel: "Reports",
+      xLabel: "Quarter",
+      caption: "Reports naming this drug, per quarter.",
+      summary:
+        total.toLocaleString("en-US") +
+        " reports across " +
+        points.length +
+        " quarters; the highest quarter is " +
+        peak.quarter +
+        " with " +
+        Number(peak.cases).toLocaleString("en-US") +
+        "."
+    });
+  }
+
+  function initRows() {
+    if (!window.DS || !window.DS.chart) return;
+    document.querySelectorAll(".ds-ci[data-estimate]").forEach(function (node) {
+      window.DS.chart.miniForest(node, {
+        estimate: Number(node.getAttribute("data-estimate")),
+        lo: Number(node.getAttribute("data-lo")),
+        hi: Number(node.getAttribute("data-hi")),
+        summary: node.getAttribute("data-summary") || undefined
+      });
+    });
+    document.querySelectorAll(".ds-spark[data-values]").forEach(function (node) {
+      window.DS.chart.sparkline(node, {
+        values: readJSON(node, "data-values"),
+        summary: node.getAttribute("data-summary") || undefined
+      });
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    initVolume();
+    initRows();
+  });
+})();

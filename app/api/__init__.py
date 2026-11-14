@@ -184,7 +184,11 @@ def search_events():
 
 @pages_bp.get("/")
 def index():
-    return redirect("/dashboard")
+    # Phase 3.1: the landing page is a question and a search box, not a wall of
+    # statistics. It reads the live corpus facts for its own colophon.
+    service = _signal_service()
+    return render_template("home.html", corpus=service.get_corpus_facts(),
+                           active_nav="search")
 
 
 @pages_bp.get("/dashboard")
@@ -225,10 +229,44 @@ def signal_detail_page(signal_id: int):
 
 @pages_bp.get("/drugs/<drug>")
 def drug_detail_page(drug: str):
-    profile, status = _signal_service().get_drug_profile(drug)
+    # Phase 3.2: the drug page is the centre of the product. Header counts come
+    # from the profile; the table is one filtered, sorted, paginated page of
+    # screened reactions fetched in SQL (never in Python memory).
+    service = _signal_service()
+    profile, status = service.get_drug_profile(drug)
     if status != 200 or not profile:
         abort(404)
-    return render_template("drug_detail.html", profile=profile, active_nav="signals")
+
+    corpus = service.get_corpus_facts()
+    quarters = corpus["quarters"]
+    include_admin = request.args.get("admin") in ("1", "true", "on")
+    reactions = service.get_drug_reactions(
+        drug,
+        sort_by=request.args.get("sort", "a"),
+        order=request.args.get("order", "desc"),
+        min_cases=request.args.get("min_cases", 3),
+        page=request.args.get("page", 1),
+        include_admin_terms=include_admin,
+        quarters=quarters,
+    )
+
+    # Zero-fill the volume series so the bars share the corpus x axis.
+    counts = {row["quarter"]: row["cases"] for row in profile.get("quarterly_trend", [])}
+    volume = [{"quarter": q, "cases": int(counts.get(q, 0))} for q in quarters]
+    ps_cases = next(
+        (row["cases"] for row in profile.get("roles", []) if row["role"] == "PS"), 0
+    )
+
+    return render_template(
+        "drug.html",
+        profile=profile,
+        corpus=corpus,
+        volume=volume,
+        ps_cases=ps_cases,
+        reactions=reactions,
+        include_admin=include_admin,
+        active_nav="signals",
+    )
 
 
 @pages_bp.get("/events/<event>")

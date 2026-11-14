@@ -1,0 +1,497 @@
+/* ==========================================================================
+   PharmaSignal — page composition (Phase 3)
+   --------------------------------------------------------------------------
+   Only what a page needs that a component does not: the masthead and colophon
+   that frame every rebuilt page, the home hero and its search, the case-file
+   list, and the drug page's filter bar and table cells. Everything below reads
+   tokens from tokens.css; a literal colour here would be a bug.
+   ========================================================================== */
+
+/* --- Frame ------------------------------------------------------------- */
+
+.ds-page {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+
+.ds-masthead {
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.ds-masthead__inner {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding-block: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.ds-wordmark {
+  font-family: var(--font-serif);
+  font-size: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ds-wordmark:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.ds-nav {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.ds-nav a {
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  text-decoration: none;
+  padding-block: 0.25rem;
+  border-bottom: 1px solid transparent;
+}
+
+.ds-nav a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--rule-2);
+}
+
+.ds-nav a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.ds-page > main {
+  flex: 1 0 auto;
+  padding-block: var(--s-6) var(--s-8);
+}
+
+/* Colophon: the only place corpus facts are stated as a line of record. */
+.ds-colophon {
+  border-top: 1px solid var(--rule);
+  padding-block: var(--s-4) var(--s-6);
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+
+.ds-colophon__label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+
+/* --- Crumbs ------------------------------------------------------------ */
+
+.ds-crumbs {
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  margin-bottom: var(--s-4);
+}
+
+.ds-crumbs a {
+  color: var(--ink-2);
+}
+
+.ds-crumbs span[aria-current] {
+  color: var(--ink);
+}
+
+/* --- Home hero --------------------------------------------------------- */
+
+.ds-hero {
+  max-width: 54rem;
+  padding-block: var(--s-6) var(--s-7);
+}
+
+.ds-hero__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  letter-spacing: -0.02em;
+  font-weight: 500;
+  margin: var(--s-3) 0 var(--s-4);
+  text-wrap: balance;
+}
+
+.ds-hero__lede {
+  font-size: var(--fs-h3);
+  line-height: 1.45;
+  color: var(--ink-2);
+  max-width: 48ch;
+  margin-bottom: var(--s-5);
+}
+
+/* --- Search ------------------------------------------------------------ */
+
+.ds-search {
+  max-width: 44rem;
+  margin-bottom: var(--s-4);
+}
+
+.ds-search__modes {
+  display: flex;
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+
+.ds-search__mode {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  padding: 0 0 0.15rem;
+  font: inherit;
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.ds-search__mode[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.ds-search__row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-3);
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: var(--s-2);
+}
+
+.ds-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.625rem);
+  color: var(--ink);
+}
+
+.ds-search__input::placeholder {
+  color: var(--ink-3);
+  font-style: italic;
+}
+
+.ds-search__submit {
+  flex: 0 0 auto;
+}
+
+.ds-combo {
+  position: relative;
+}
+
+.ds-combo__list {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  top: calc(100% + 2px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.ds-combo__list[hidden] {
+  display: none;
+}
+
+.ds-combo__option {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 0.55rem 0.75rem;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-combo__option:last-child {
+  border-bottom: 0;
+}
+
+.ds-combo__option[aria-selected="true"],
+.ds-combo__option:hover {
+  background: var(--paper-2);
+}
+
+.ds-combo__meta {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ds-search__hint {
+  margin-top: var(--s-2);
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+}
+
+/* Example queries: links separated by middots, not pills. */
+.ds-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  margin-top: var(--s-4);
+}
+
+.ds-chips a {
+  color: var(--ink-2);
+  text-transform: none;
+}
+
+/* --- Case files -------------------------------------------------------- */
+
+.ds-casefiles {
+  list-style: none;
+  margin: var(--s-4) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--rule-2);
+}
+
+.ds-casefile {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--s-2) var(--s-5);
+  padding-block: var(--s-5);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-casefile__index {
+  grid-row: 1 / span 3;
+  margin: 0;
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ds-casefile__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h2);
+  font-weight: 500;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.ds-casefile__title a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ds-casefile__title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ds-casefile__verdict {
+  margin: 0;
+}
+
+.ds-casefile__body {
+  margin: 0;
+  max-width: var(--measure);
+  color: var(--ink-2);
+}
+
+@media (max-width: 46rem) {
+  .ds-casefile {
+    grid-template-columns: 1fr;
+  }
+
+  .ds-casefile__index {
+    grid-row: auto;
+  }
+}
+
+/* --- Drug page --------------------------------------------------------- */
+
+.ds-volume {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--s-5);
+  padding-block: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-volume__chart {
+  min-width: 0;
+}
+
+@media (max-width: 52rem) {
+  .ds-volume {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Filter bar: form controls set like a lab notebook header, not a toolbar. */
+.ds-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-4);
+  padding-block: var(--s-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ds-field__label {
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ds-field select,
+.ds-field input[type="number"] {
+  font: inherit;
+  font-size: var(--fs-small);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-1);
+  padding: 0.3rem 0.45rem;
+  min-width: 9rem;
+}
+
+.ds-field--check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.3rem;
+}
+
+.ds-field--check label {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: 22rem;
+}
+
+.ds-filters__actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--s-3);
+  align-items: center;
+}
+
+/* Sortable headers: the arrow is drawn only on the active column. */
+.ds-table th a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+}
+
+.ds-table th a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ds-table th[aria-sort] a::after {
+  content: "";
+  font-size: 0.8em;
+}
+
+.ds-table th[aria-sort="descending"] a::after {
+  content: "\2193";
+}
+
+.ds-table th[aria-sort="ascending"] a::after {
+  content: "\2191";
+}
+
+.ds-ci {
+  display: inline-block;
+  width: 7.5rem;
+  height: 1.25rem;
+  vertical-align: middle;
+}
+
+.ds-ci svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ds-table__quarters {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.ds-pagination {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+  padding-block: var(--s-4);
+  border-top: 1px solid var(--rule);
+}
+
+.ds-pagination__links {
+  display: flex;
+  gap: var(--s-4);
+  font-size: var(--fs-small);
+}
+
+.ds-pagination__links a[aria-disabled="true"] {
+  color: var(--ink-3);
+  pointer-events: none;
+  text-decoration: none;
+}
+
+/* --- Utilities --------------------------------------------------------- */
+
+.ds-stack > * + * {
+  margin-top: var(--s-4);
+}
+
+.ds-section {
+  margin-block: var(--s-7);
+}
+
+.ds-section > h2 {
+  margin-bottom: var(--s-3);
+}
+
+.ds-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -812,12 +812,75 @@
     return figureNode;
   }
 
+  /* A table-cell dot-and-whisker: 120×20, log axis, the same reference lines
+     as the full forest plot. The numbers live in the aria-label and in the
+     table columns next to it; the mark is never the only source. */
+  function miniForest(container, spec) {
+    var estimate = Number(spec.estimate);
+    var lo = Number(spec.lo);
+    var hi = Number(spec.hi);
+    container.innerHTML = "";
+    container.classList.add("ds-ci");
+    if (!isFinite(estimate) || !isFinite(lo) || !isFinite(hi) || lo <= 0 || hi <= 0) {
+      container.textContent = "–";
+      return container;
+    }
+    var width = spec.width || 120;
+    var height = 20;
+    var pad = 6;
+    var domainLo = Math.log10(Math.min(lo, 1) / 1.15);
+    var domainHi = Math.log10(Math.max(hi, 2) * 1.15);
+    var x = function (value) {
+      var t = (Math.log10(value) - domainLo) / (domainHi - domainLo || 1);
+      return pad + t * (width - 2 * pad);
+    };
+    var mid = height / 2;
+    var svg = svgEl("svg", {
+      viewBox: "0 0 " + width + " " + height,
+      role: "img",
+      "aria-label":
+        spec.summary ||
+        "Estimate " + format(estimate, 2) + ", interval " + format(lo, 2) + " to " + format(hi, 2) + "."
+    });
+    [1, 2].forEach(function (ref) {
+      svg.appendChild(
+        svgEl("line", {
+          class: "ds-ref-line",
+          x1: x(ref).toFixed(1),
+          x2: x(ref).toFixed(1),
+          y1: 2,
+          y2: height - 2
+        })
+      );
+    });
+    svg.appendChild(
+      svgEl("line", {
+        class: "ds-ci__whisker",
+        x1: x(lo).toFixed(1),
+        x2: x(hi).toFixed(1),
+        y1: mid,
+        y2: mid
+      })
+    );
+    svg.appendChild(
+      svgEl("circle", {
+        class: "ds-dot" + (spec.hollow ? " ds-dot--hollow" : ""),
+        cx: x(estimate).toFixed(1),
+        cy: mid,
+        r: 2.4
+      })
+    );
+    container.appendChild(svg);
+    return container;
+  }
+
   window.DS = window.DS || {};
   window.DS.chart = {
     line: line,
     bars: bars,
     forest: forest,
     sparkline: sparkline,
+    miniForest: miniForest,
     smallMultiples: smallMultiples,
     niceTicks: niceTicks,
     format: format
