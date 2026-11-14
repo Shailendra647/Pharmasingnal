@@ -75,7 +75,9 @@ def test_dashboard_pairs_match_signal_scores_table(client, test_db_url):
     expected = _q(test_db_url,
                   "SELECT count(*) FROM signal_scores "
                   "WHERE period = 'all' AND NOT primary_suspect_mode")[0][0]
-    html = client.get("/", follow_redirects=True).get_data(as_text=True)
+    # Phase 3.1 made "/" the question-first home page; this regression is about
+    # the dashboard, which keeps its own URL.
+    html = client.get("/dashboard", follow_redirects=True).get_data(as_text=True)
     assert "500 Internal Server Error" not in html
     if expected:                       # fixtures may not have computed signals
         assert f"{expected:,}" in html
