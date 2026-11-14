@@ -236,6 +236,11 @@ pre code {
 
 /* --- Layout primitives ------------------------------------------------ */
 .ds-shell {
+  /* body is a column flex container: without this, min-width:auto lets the
+     widest descendant (e.g. a nowrap table) push the shell past the viewport
+     instead of letting the table's own scroll container do the scrolling. */
+  min-width: 0;
+  width: 100%;
   max-width: var(--shell);
   margin: 0 auto;
   padding: 0 var(--gutter);

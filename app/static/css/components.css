@@ -86,6 +86,11 @@
 
 /* --- 2. Data table: printed, not app-like ----------------------------- */
 .ds-table-wrap {
+  /* position: relative keeps absolutely positioned descendants (the
+     visually-hidden cell labels) inside this scroll box; otherwise they are
+     placed against the page and widen the document even though the table
+     scrolls. */
+  position: relative;
   overflow-x: auto;
   margin: var(--s-4) 0 var(--s-6);
 }

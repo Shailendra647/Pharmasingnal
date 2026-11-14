@@ -14,7 +14,7 @@ import psycopg2
 import pytest
 
 from app.api import create_app
-from app.repositories import pool, signal_repository as repo
+from app.repositories import signal_repository as repo
 from app.config import settings
 
 DRUG = "ZZLSTDRUG"
@@ -181,7 +181,7 @@ def test_csv_honours_the_filters_and_the_sort(client):
 
 def test_csv_is_capped_and_reports_the_true_total(seeded, test_db_url):
     """A million-pair filter must not stream the whole table."""
-    conn = pool.get_pooled_connection(test_db_url)
+    conn = psycopg2.connect(test_db_url)
     try:
         rows, total = repo.export_signals(conn, drug=DRUG, screened_only=True, limit=1)
     finally:

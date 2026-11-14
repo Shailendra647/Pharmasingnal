@@ -624,3 +624,13 @@
   margin-block: var(--s-4);
   font-size: var(--fs-small);
 }
+
+/* Content that cannot reflow (the 2×2 arithmetic table) scrolls instead of
+   widening the page. */
+.ds-scroll-x {
+  /* same containment as .ds-table-wrap: absolutely positioned descendants
+     must not escape the scroll box and widen the page */
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}

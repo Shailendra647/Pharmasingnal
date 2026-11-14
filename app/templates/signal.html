@@ -110,6 +110,7 @@
   <details class="ds-disclosure" open>
     <summary>How this was computed</summary>
     <div class="ds-disclosure__body">
+      <div class="ds-scroll-x">
       <table class="ds-two-by-two">
         <caption class="ds-visually-hidden">2×2 contingency table for {{ signal.drug }} and {{ signal.event }}</caption>
         <thead>
@@ -143,6 +144,7 @@
           </tr>
         </tfoot>
       </table>
+      </div>
 
       <pre class="ds-formula">PRR = [a/(a+b)] / [c/(c+d)]
     = [{{ signal.a }}/{{ signal.a + signal.b }}] / [{{ signal.c }}/{{ signal.c + signal.d }}]
