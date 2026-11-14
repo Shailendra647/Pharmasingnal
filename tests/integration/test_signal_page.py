@@ -126,15 +126,17 @@ def _page(client, test_db_url, mode: bool = False) -> str:
 def test_page_leads_with_the_verdict_panel(client, test_db_url):
     html = _page(client, test_db_url)
     assert "How far can you trust this?" in html
-    order = [html.index(marker) for marker in (
-        "How far can you trust this?",
-        "What this number means",
-        "Evidence",
-        "How this was computed",
-    )]
-    assert order == sorted(order), "sections are out of the briefed order"
+    # Anchor on the section elements rather than on their wording: prose added
+    # anywhere on the page (a new panel's eyebrow, say) would otherwise move a
+    # phrase's first occurrence and break the comparison for no real reason.
+    sections = re.findall(r'<section[^>]*aria-labelledby="([^"]+)"', html)
+    assert sections, "no labelled sections rendered"
+    assert sections[0] == "verdict-eyebrow", f"the page does not lead with the verdict: {sections}"
+    briefed = ["verdict-eyebrow", "meaning-title", "evidence-title", "computed-title"]
+    positions = [sections.index(name) for name in briefed]
+    assert positions == sorted(positions), f"sections are out of the briefed order: {sections}"
     # the verdict comes before the number it judges
-    assert html.index("ds-verdict__label") < html.index("What this number means")
+    assert sections.index("verdict-eyebrow") < sections.index("meaning-title")
 
 
 def test_verdict_is_insufficient_when_history_cannot_be_evaluated(client, test_db_url):
