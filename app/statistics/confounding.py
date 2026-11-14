@@ -137,6 +137,142 @@ def _probe_term_arrays(signals, ind_by_drug) -> list[tuple]:
     return out
 
 
+def _judge(score: ProbeScore, min_enrichment: float,
+           min_share: float) -> None:
+    """Set flagged/reasons on a score. The one place the rule lives, so the
+    batch probe and the single-pair probe cannot disagree."""
+    for label, e in (("co-event", score.coevent),
+                     ("treatment-failure", score.treatment_failure)):
+        strong = e.enrichment is not None and e.enrichment >= min_enrichment
+        # baseline 0 with nonzero pair hits is unbounded enrichment
+        unbounded = e.enrichment is None and e.pair_hits > 0
+        if (strong or unbounded) and e.share_pair >= min_share:
+            score.flagged = True
+            score.reasons.append(
+                f"{label} enrichment "
+                f"{'unbounded (base share 0)' if unbounded else f'{e.enrichment}x'}: "
+                f"{e.share_pair:.1%} of pair cases vs {e.share_base:.1%} "
+                f"of all {score.drug} cases")
+
+
+def terms_for_drug(drug: str,
+                   indication_pairs: set[tuple[str, str]] | None = None
+                   ) -> tuple[list[str], list[str]]:
+    """(indication/disease terms, utilization terms) for one probed drug.
+
+    SIDER indications when the reference covers the drug, else the generic
+    treated-disease fallback; both unioned with the disease-flare terms.
+    """
+    base = _indication_terms_by_drug(indication_pairs).get(drug) \
+        or GENERIC_DISEASE_TERMS
+    return (sorted(base | DISEASE_FLARE_EVENT_TERMS),
+            sorted(NON_ADVERSE_EVENT_TERMS))
+
+
+def score_pair(conn, drug: str, event: str, case_count: int,
+               prr: float | None,
+               indication_pairs: set[tuple[str, str]] | None = None,
+               min_enrichment: float = 1.5, min_share: float = 0.10,
+               top_coevents_limit: int = 0) -> ProbeScore:
+    """Score ONE pair, with the same definition as probe_signals.
+
+    probe_signals builds per-drug temp tables because it scores hundreds of
+    pairs at once; for a single detail page that setup dominates (seconds per
+    drug). This runs the same definition as one scoped statement: pair cases,
+    drug baseline, and the co-event / treatment-failure hits for each, with
+    the drug's own event excluded through the term arrays exactly as above.
+    A parity test keeps the two paths equal on the same rows.
+    """
+    drug, event = str(drug), str(event)
+    ind_terms, tf_terms = terms_for_drug(drug, indication_pairs)
+    ind_terms = [t for t in ind_terms if t != event]
+    tf_terms = [t for t in tf_terms if t != event]
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH pc AS (
+                SELECT DISTINCT cs.primaryid
+                FROM case_drugs cd
+                JOIN cases cs ON cs.primaryid = cd.primaryid AND cs.is_current
+                JOIN case_events ce ON ce.primaryid = cs.primaryid
+                                   AND ce.event_term = %(event)s
+                WHERE cd.drug_normalized = %(drug)s
+            ),
+            dc AS (
+                SELECT DISTINCT cs.primaryid
+                FROM case_drugs cd
+                JOIN cases cs ON cs.primaryid = cd.primaryid AND cs.is_current
+                WHERE cd.drug_normalized = %(drug)s
+            ),
+            -- Only the probe vocabulary's events are aggregated: the full
+            -- event history of a blockbuster drug's cases is ~10x the rows
+            -- and 13s per pair instead of ~3s.
+            pc_terms AS (
+                SELECT p.primaryid,
+                       bool_or(ce.event_term = ANY(%(ind)s)) AS ind,
+                       bool_or(ce.event_term = ANY(%(tf)s)) AS tf
+                FROM pc p JOIN case_events ce ON ce.primaryid = p.primaryid
+                WHERE ce.event_term = ANY(%(ind)s)
+                   OR ce.event_term = ANY(%(tf)s)
+                GROUP BY 1
+            ),
+            dc_terms AS (
+                SELECT d.primaryid,
+                       bool_or(ce.event_term = ANY(%(ind)s)) AS ind,
+                       bool_or(ce.event_term = ANY(%(tf)s)) AS tf
+                FROM dc d JOIN case_events ce ON ce.primaryid = d.primaryid
+                WHERE ce.event_term = ANY(%(ind)s)
+                   OR ce.event_term = ANY(%(tf)s)
+                GROUP BY 1
+            )
+            SELECT (SELECT count(*) FROM pc) AS pair_n,
+                   (SELECT count(*) FROM dc) AS drug_n,
+                   (SELECT count(*) FROM pc_terms WHERE ind) AS ind_pair,
+                   (SELECT count(*) FROM dc_terms WHERE ind) AS ind_base,
+                   (SELECT count(*) FROM pc_terms WHERE tf) AS tf_pair,
+                   (SELECT count(*) FROM dc_terms WHERE tf) AS tf_base
+            """,
+            {"drug": drug, "event": event, "ind": ind_terms, "tf": tf_terms},
+        )
+        (pair_n, drug_n, ind_pair, ind_base,
+         tf_pair, tf_base) = cur.fetchone()
+
+    n_pair, n_drug = int(pair_n), int(drug_n)
+    score = ProbeScore(
+        drug=drug, event=event, case_count=int(case_count),
+        prr=prr, pair_cases=n_pair, drug_cases=n_drug,
+        coevent=_enrichment(ind_pair / n_pair if n_pair else 0.0,
+                            ind_base / n_drug if n_drug else 0.0,
+                            int(ind_pair), int(ind_base)),
+        treatment_failure=_enrichment(tf_pair / n_pair if n_pair else 0.0,
+                                      tf_base / n_drug if n_drug else 0.0,
+                                      int(tf_pair), int(tf_base)),
+    )
+    _judge(score, min_enrichment, min_share)
+    if score.flagged and top_coevents_limit:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT ce.event_term, count(DISTINCT ce.primaryid) AS n
+                FROM case_drugs cd
+                JOIN cases cs ON cs.primaryid = cd.primaryid AND cs.is_current
+                JOIN case_events ce ON ce.primaryid = cs.primaryid
+                                   AND ce.event_term <> %(event)s
+                WHERE cd.drug_normalized = %(drug)s
+                  AND EXISTS (
+                      SELECT 1 FROM case_events e2
+                      WHERE e2.primaryid = cs.primaryid
+                        AND e2.event_term = %(event)s)
+                GROUP BY 1 ORDER BY 2 DESC LIMIT %(limit)s
+                """,
+                {"drug": drug, "event": event,
+                 "limit": top_coevents_limit},
+            )
+            score.top_coevents = [{"event": term, "cases": int(n)}
+                                  for term, n in cur.fetchall()]
+    return score
+
+
 def probe_signals(conn, signals: list[tuple],
                   indication_pairs: set[tuple[str, str]] | None = None,
                   min_enrichment: float = 1.5,
@@ -276,17 +412,7 @@ def probe_signals(conn, signals: list[tuple],
             score = ProbeScore(drug=drug, event=event, case_count=case_count,
                                prr=prr, pair_cases=n_pair, drug_cases=n_drug,
                                coevent=ind_e, treatment_failure=tf_e)
-            for label, e in (("co-event", ind_e), ("treatment-failure", tf_e)):
-                strong = e.enrichment is not None and e.enrichment >= min_enrichment
-                # baseline 0 with nonzero pair hits is unbounded enrichment
-                unbounded = e.enrichment is None and e.pair_hits > 0
-                if (strong or unbounded) and e.share_pair >= min_share:
-                    score.flagged = True
-                    score.reasons.append(
-                        f"{label} enrichment "
-                        f"{'unbounded (base share 0)' if unbounded else f'{e.enrichment}x'}: "
-                        f"{e.share_pair:.1%} of pair cases vs {e.share_base:.1%} "
-                        f"of all {drug} cases")
+            _judge(score, min_enrichment, min_share)
             if score.flagged:
                 flagged_rows.append((drug, event))
             scores.append(score)

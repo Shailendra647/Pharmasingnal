@@ -775,6 +775,49 @@ def get_pair_quarterly(conn, drug: str, event: str) -> list[dict[str, Any]]:
         return [dict(row) for row in cur.fetchall()]
 
 
+def pair_single_event_counts(conn, drug: str, event: str
+                             ) -> dict[str, dict[str, int]]:
+    """Per quarter: pair cases whose report lists only this one reaction.
+
+    The bulk-submission detector (app/statistics/regime.py) needs this share
+    per quarter; the batch detector fills it for spike candidates only, and
+    the verdict layer calls this scoped version for one pair at a time.
+    """
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            WITH sel AS (
+                SELECT DISTINCT cs.primaryid, cs.source_quarter AS quarter
+                FROM case_drugs cd
+                JOIN cases cs ON cs.primaryid = cd.primaryid AND cs.is_current
+                JOIN case_events ce ON ce.primaryid = cs.primaryid
+                                   AND ce.event_term = %s
+                WHERE cd.drug_normalized = %s
+            ),
+            n_events AS (
+                SELECT s.primaryid, COUNT(DISTINCT ce.event_term) AS n
+                FROM (SELECT DISTINCT primaryid FROM sel) s
+                JOIN case_events ce ON ce.primaryid = s.primaryid
+                GROUP BY 1
+            )
+            SELECT s.quarter,
+                   COUNT(*) FILTER (WHERE n.n = 1) AS single_event_cases,
+                   COUNT(*) AS pair_cases
+            FROM sel s
+            JOIN n_events n ON n.primaryid = s.primaryid
+            GROUP BY 1
+            """,
+            (event.strip().upper(), drug.strip().upper()),
+        )
+        return {
+            row["quarter"]: {
+                "single_event_cases": int(row["single_event_cases"] or 0),
+                "pair_cases": int(row["pair_cases"] or 0),
+            }
+            for row in cur.fetchall()
+        }
+
+
 def get_co_events(conn, drug: str, event: str, limit: int = 10) -> list[dict[str, Any]]:
     """Most frequent other reactions in the cases where drug and event co-occur."""
     with conn.cursor(cursor_factory=RealDictCursor) as cur:

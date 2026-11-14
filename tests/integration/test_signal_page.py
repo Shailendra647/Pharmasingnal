@@ -140,7 +140,7 @@ def test_page_leads_with_the_verdict_panel(client, test_db_url):
 def test_verdict_is_insufficient_when_history_cannot_be_evaluated(client, test_db_url):
     html = _page(client, test_db_url)
     # 4 quarters with 1 drug case each: below qprofile's 10-case exposure floor
-    assert "Insufficient quarterly history" in html
+    assert "Insufficient evidence" in html
     assert "no evaluable quarters" in html
     assert "ds-verdict--insufficient" in html
 
@@ -153,8 +153,11 @@ def test_checks_are_measured_not_asserted(client, test_db_url):
     # the stored primary-suspect row still screens, so this check passes
     assert "primary-suspect PRR 2.80 (still screens)" in html
     assert "χ² 8.0 (≥ 4), a = 4" in html
-    # it says what it does not grade
-    assert "Not scored on this page yet" in html
+    # Phase 4: the verdict layer scores the reporting dimensions too
+    for label in ("Submission burst", "Notoriety ramp",
+                  "Confounding by indication", "Label status"):
+        assert label in html, label
+    assert "Not scored on this page yet" not in html
 
 
 def test_plain_words_sentence_and_the_arithmetic_match_the_row(client, test_db_url):

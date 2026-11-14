@@ -1,38 +1,34 @@
-"""Verdict labels and check states for the signal page (Phase 3.3).
+"""Verdict panel wording and the checks measured from signal_scores.
 
-The page must not invent a grade. These tests pin the mapping from
-qprofile's verdict kinds to the four verdict badges and from the measurable
-checks to pass / review / insufficient.
+The page must not invent a grade. With the Phase 4 verdict layer the headline
+comes from app.services.verdict_service (tested in test_verdict_service.py);
+what is pinned here is the quarterly sentence and the two checks the page can
+measure from signal_scores alone.
 """
 from __future__ import annotations
 
 import pytest
 
-from app.services.signal_service import SignalService, _verdict_view
+from app.services.signal_service import SignalService
+from app.services.verdict_service import _quarterly_sentence
 
-CHECKS = SignalService._signal_checks
+CHECKS = SignalService._robustness_checks
 
 
 @pytest.mark.parametrize(
-    "kind,label,modifier",
+    "verdict,phrase",
     [
-        ("consistent", "Consistent across quarters", "consistent"),
-        ("mixed", "Mixed across quarters", "review"),
-        ("elevation_is_new", "Elevation is recent", "review"),
-        ("insufficient", "Insufficient quarterly history", "insufficient"),
+        ({"verdict": "consistent", "quarters_evaluable": 8,
+          "quarters_elevated": 8}, "not carried by one quarter"),
+        ({"verdict": "mixed", "quarters_evaluable": 8,
+          "quarters_elevated": 5}, "5 of 8"),
+        ({"verdict": "elevation_is_new", "quarters_evaluable": 8,
+          "quarters_below_background": 6}, "6 of 8"),
+        ({"verdict": "insufficient", "quarters_evaluable": 1}, "cannot support"),
     ],
 )
-def test_verdict_kind_maps_to_one_badge(kind, label, modifier):
-    view = _verdict_view({"verdict": kind, "quarters_evaluable": 8,
-                          "quarters_elevated": 5, "quarters_below_background": 2}, 8)
-    assert view["label"] == label
-    assert view["modifier"] == modifier
-    assert view["sentence"]
-
-
-def test_unknown_verdict_kind_falls_back_to_insufficient():
-    view = _verdict_view({"verdict": "something_new"}, 3)
-    assert view["modifier"] == "insufficient"
+def test_quarterly_sentence_states_the_measured_history(verdict, phrase):
+    assert phrase in _quarterly_sentence(verdict)
 
 
 def _detail(**overrides):
@@ -52,40 +48,26 @@ def _by_key(checks):
 
 
 def test_screening_check_reports_both_rules_and_the_case_floor():
-    checks = _by_key(CHECKS(_detail(), {"verdict": "consistent"}, []))
+    checks = _by_key(CHECKS(_detail()))
     assert checks["screening"]["state"] == "pass"
     assert "PRR ≥ 2" in checks["screening"]["measured"]
     assert "a = 40" in checks["screening"]["measured"]
 
 
 def test_failed_screen_is_a_review_not_a_pass():
-    checks = _by_key(CHECKS(_detail(prr_screen=False), {"verdict": "mixed"}, []))
+    checks = _by_key(CHECKS(_detail(prr_screen=False)))
     assert checks["screening"]["state"] == "review"
     assert "PRR < 2" in checks["screening"]["measured"]
 
 
 def test_primary_suspect_disagreement_is_flagged():
     checks = _by_key(CHECKS(
-        _detail(sensitivity_counterpart={"prr": 1.4, "prr_screen": False}),
-        {"verdict": "mixed"}, [],
-    ))
+        _detail(sensitivity_counterpart={"prr": 1.4, "prr_screen": False})))
     assert checks["primary_suspect"]["state"] == "review"
     assert "does not screen" in checks["primary_suspect"]["measured"]
 
 
 def test_missing_counterpart_is_insufficient_not_silent():
-    checks = _by_key(CHECKS(_detail(sensitivity_counterpart=None),
-                            {"verdict": "mixed"}, []))
+    checks = _by_key(CHECKS(_detail(sensitivity_counterpart=None)))
     assert checks["primary_suspect"]["state"] == "insufficient"
     assert "no primary-suspect analysis stored" in checks["primary_suspect"]["measured"]
-
-
-@pytest.mark.parametrize(
-    "kind,state",
-    [("consistent", "pass"), ("mixed", "review"),
-     ("elevation_is_new", "review"), ("insufficient", "insufficient")],
-)
-def test_quarterly_check_state_follows_the_verdict(kind, state):
-    checks = _by_key(CHECKS(_detail(), {"verdict": kind, "quarters_evaluable": 8,
-                                        "quarters_elevated": 6}, []))
-    assert checks["quarterly_consistency"]["state"] == state

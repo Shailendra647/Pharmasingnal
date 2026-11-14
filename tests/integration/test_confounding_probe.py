@@ -225,3 +225,21 @@ def test_probe_cli_no_screened_signals_fails(probe_db, test_db_url, tmp_path):
                   "--output", str(tmp_path / "r.json")])
     assert rc == 1
     assert not (tmp_path / "r.json").exists()
+
+
+def test_single_pair_score_matches_the_batch_probe(probe_db):
+    """score_pair exists for latency, not for a second definition."""
+    from app.statistics.confounding import score_pair
+
+    batch = {(s.drug, s.event): s for s in
+             probe_signals(probe_db, SIGNALS, indication_pairs=INDICATION_PAIRS)}
+    for drug, event, case_count, prr in SIGNALS:
+        single = score_pair(probe_db, drug, event, case_count, prr,
+                            indication_pairs=INDICATION_PAIRS)
+        expected = batch[(drug, event)]
+        assert single.pair_cases == expected.pair_cases, (drug, event)
+        assert single.drug_cases == expected.drug_cases, (drug, event)
+        assert single.coevent.__dict__ == expected.coevent.__dict__, (drug, event)
+        assert single.treatment_failure.__dict__ == \
+            expected.treatment_failure.__dict__, (drug, event)
+        assert single.flagged == expected.flagged, (drug, event)

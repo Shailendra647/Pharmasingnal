@@ -5,11 +5,13 @@ and dashboard statistics.
 """
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from app.config import settings
 from app.repositories import signal_repository as repo
 from app.repositories.signal_repository import EXPORT_COLUMNS  # noqa: F401
+from app.services.verdict_service import VerdictService
 
 SCIENTIFIC_DISCLAIMER = (
     "Decision-support screening prototype based on public FAERS spontaneous reports. "
@@ -296,11 +298,11 @@ class SignalService:
     def get_signal_page(self, signal_id: int) -> tuple[dict[str, Any] | None, int]:
         """Everything the signal page prints, composed from existing modules.
 
-        The verdict here is the quarterly-history verdict from
-        app.statistics.qprofile (an already-tested module), plus the checks
-        this page can measure from signal_scores. Submission-burst,
-        notoriety-ramp, confounding and label status belong to the verdict
-        layer; they are named on the page as not evaluated rather than guessed.
+        The headline verdict comes from the Phase 4 verdict layer
+        (app/services/verdict_service), which runs the already-tested modules
+        for this one pair — qprofile's quarterly verdict, regime's burst and
+        ramp flags, the confounding probe and the SIDER label reference — and
+        records the metrics and thresholds behind every check it prints.
         """
         from app.statistics import qprofile
 
@@ -312,20 +314,22 @@ class SignalService:
         try:
             rows = repo.get_pair_quarterly(conn, detail["drug"], detail["event"])
             co_events = repo.get_co_events(conn, detail["drug"], detail["event"], 10)
+
+            series = []
+            for row in rows:
+                series.append({
+                    **row,
+                    "prr": qprofile.quarter_prr(
+                        int(row["a"]), int(row["drug_cases"]),
+                        int(row["event_cases"]), int(row["population_cases"]),
+                    ),
+                })
+
+            verdict = qprofile.profile_verdict(series, detail.get("prr"))
+            bundle = _verdict_service().verdict_for_pair(
+                conn, detail, series, verdict)
         finally:
             conn.close()
-
-        series = []
-        for row in rows:
-            series.append({
-                **row,
-                "prr": qprofile.quarter_prr(
-                    int(row["a"]), int(row["drug_cases"]),
-                    int(row["event_cases"]), int(row["population_cases"]),
-                ),
-            })
-
-        verdict = qprofile.profile_verdict(series, detail.get("prr"))
 
         # % of the pair's cases in which each co-reported event appears.
         pair_cases = int(detail.get("a") or 0)
@@ -343,32 +347,16 @@ class SignalService:
         detail["forest_rows"] = _forest_rows(detail)
         detail["verdict"] = verdict
         detail["co_events"] = co_events
-        detail["checks"] = self._signal_checks(detail, verdict, series)
-        detail["verdict_view"] = _verdict_view(verdict, len(series))
+        detail["checks"] = bundle["checks"] + self._robustness_checks(detail)
+        detail["verdict_view"] = bundle["headline"]
+        detail["verdict_bundle"] = bundle
         return detail, 200
 
     @staticmethod
-    def _signal_checks(detail: dict[str, Any], verdict: dict[str, Any],
-                       series: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _robustness_checks(detail: dict[str, Any]) -> list[dict[str, Any]]:
+        """Checks measured from signal_scores alone (the verdict layer adds
+        the rest)."""
         checks: list[dict[str, Any]] = []
-
-        verdict_state = {
-            "consistent": "pass",
-            "mixed": "review",
-            "elevation_is_new": "review",
-            "insufficient": "insufficient",
-        }.get(verdict.get("verdict"), "insufficient")
-        evaluable = verdict.get("quarters_evaluable", 0)
-        checks.append({
-            "key": "quarterly_consistency",
-            "label": "Quarterly consistency",
-            "state": verdict_state,
-            "measured": (
-                f"elevated in {verdict.get('quarters_elevated', 0)} of "
-                f"{evaluable} evaluable quarters"
-                if evaluable else "no evaluable quarters"
-            ),
-        })
 
         a = int(detail.get("a") or 0)
         screened = bool(detail.get("prr_screen")) and bool(detail.get("ror_screen"))
@@ -430,45 +418,15 @@ def _forest_rows(detail: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _verdict_view(verdict: dict[str, Any], quarters: int) -> dict[str, Any]:
-    """Human verdict label + one sentence, from qprofile's own metrics."""
-    kind = verdict.get("verdict")
-    evaluable = verdict.get("quarters_evaluable", 0)
-    elevated = verdict.get("quarters_elevated", 0)
-    below = verdict.get("quarters_below_background", 0)
-    if kind == "consistent":
-        return {
-            "label": "Consistent across quarters",
-            "modifier": "consistent",
-            "sentence": (
-                f"Quarterly PRR cleared 2 in all {evaluable} quarters with enough "
-                "exposure to judge, so the pooled figure is not carried by one quarter."
-            ),
-        }
-    if kind == "elevation_is_new":
-        return {
-            "label": "Elevation is recent",
-            "modifier": "review",
-            "sentence": (
-                f"The pooled PRR is elevated, but {below} of {evaluable} quarters sat "
-                "at or below background and the elevation appears only at the end of "
-                "the window."
-            ),
-        }
-    if kind == "mixed":
-        return {
-            "label": "Mixed across quarters",
-            "modifier": "review",
-            "sentence": (
-                f"Quarterly PRR cleared 2 in {elevated} of {evaluable} quarters and did "
-                "not in the others; read the series before the pooled value."
-            ),
-        }
-    return {
-        "label": "Insufficient quarterly history",
-        "modifier": "insufficient",
-        "sentence": (
-            f"Only {evaluable} of {quarters} quarters have enough drug exposure for a "
-            "quarterly PRR, so the history cannot support or undercut the pooled figure."
-        ),
-    }
+_VERDICT_SERVICE: VerdictService | None = None
+_VERDICT_SERVICE_LOCK = threading.Lock()
+
+
+def _verdict_service() -> VerdictService:
+    """One process-wide verdict service, so its per-pair cache is reused."""
+    global _VERDICT_SERVICE
+    if _VERDICT_SERVICE is None:
+        with _VERDICT_SERVICE_LOCK:
+            if _VERDICT_SERVICE is None:
+                _VERDICT_SERVICE = VerdictService()
+    return _VERDICT_SERVICE
