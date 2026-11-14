@@ -1,7 +1,7 @@
 # Phase 3 — Pages (3.1 home, 3.2 drug profile)
 
-Status: **3.1 and 3.2 complete.** The rest of Phase 3 (signal detail, signals
-list, stories, method, data audit, API docs) is not started. The other existing
+Status: **3.1–3.4 complete** (home, drug profile, signal detail, signals list).
+The rest of Phase 3 (stories, method, data audit, API docs) is not started. The other existing
 pages still render on the legacy `index.css` shell, untouched.
 
 Date: 2026-11-14 · Branch: `ux-redesign`
@@ -145,9 +145,8 @@ fixture corpus happens to contain.
 
 ## Not done
 
-3.3 signal detail · 3.4 signals list · 3.5 stories + `content/stories/*.md` ·
-3.6 method · 3.7 audit ledger · 3.8 API docs · print stylesheet · the legacy
-`base.html`/`index.css` removal.
+3.5 stories + `content/stories/*.md` · 3.6 method · 3.7 audit ledger ·
+3.8 API docs · print stylesheet · the legacy `base.html`/`index.css` removal.
 
 ---
 
@@ -245,3 +244,101 @@ phone width is unverified.
 3. **The quarterly PRR needs a 10-case drug exposure floor** (qprofile's own
    threshold). On small-corpus pairs everything grades insufficient — correct,
    but worth knowing before judging the page on fixture data.
+
+---
+
+# Phase 3.4 — Signals list (dense, filterable, exportable)
+
+Status: **3.4 complete.** `/signals` is rebuilt on the design system, and the
+filtered view now has an address and a file.
+
+## What the page does
+
+1. **One table, one filter set.** Drug, reaction, mode (all suspect vs
+   primary-suspect), screened-only, case floor, sort column and direction. Every
+   one of them lives in the query string, so a filtered view can be reloaded,
+   bookmarked and sent to a colleague. The page opens on screened pairs —
+   the list's whole point — with the checkbox visible and labelled, not a hidden
+   default.
+2. **Sortable headers that report themselves.** Each header links to the same
+   filters with `sort_by` flipped; the active header carries `aria-sort`, and
+   the `<caption>` reads out the current column and direction for anyone who
+   cannot see the arrow.
+3. **Density with the numbers intact.** Drug, reaction, cases, PRR with its 95%
+   interval, ROR, Yates χ², and quarters at or above the 3-case floor as
+   `screened/observed`. No chart cell, no badge, no verdict column: the verdict
+   layer does not exist until Phase 4, and a column of no verdicts would be
+   decoration pretending to be data.
+4. **Keyboard access.** A skip link, then tab order through the form: text
+   fields, selects, checkbox, Apply, CSV, then the table's row links. Header
+   links are real anchors, so they are reachable and activatable without
+   pointing. No JavaScript is involved in filtering, sorting or paging.
+5. **Empty state** names the combination that matched nothing and offers the
+   reset, rather than a bare zero.
+6. **CSV export** of exactly the current filters *and* the current sort, as an
+   attachment named `pharmasignal-signals.csv`. Capped at 10,000 rows; the link
+   says so, and the response reports both rows sent (`X-Export-Rows`) and the
+   untruncated total (`X-Export-Total`), so a truncated file can never look
+   complete.
+
+## Data and code
+
+| Piece | Where |
+|---|---|
+| `_signal_where` | the list's filter semantics in one place, used by the page count, the page query and the export |
+| `SIGNAL_SORTS` | one sort map for the list and the export, so a column cannot sort two ways |
+| `EXPORT_COLUMNS` | the CSV column order, defined next to the query that fills it |
+| `export_signals` | filtered rows plus the untruncated total, capped by `limit` |
+| `_signal_filters_from_args` | parses `request.args` once for both routes |
+| `/signals.csv` | the export route; same parsing, same cap, same headers |
+
+`corpus_facts` gained `screened_pairs_either` because the list's "screened"
+means PRR ≥ 2 **or** ROR > 1, while the footer's colophon counts PRR-screened
+pairs only (`prr_screen`). Both numbers are real: 1,148,975 pairs pass either
+rule, 1,040,362 pass PRR. The page's standfirst now quotes the one its filter
+actually uses, and says which rule it means; the colophon is unchanged.
+
+`list_signals`'s body was refactored onto the shared helper. Its SQL, ordering,
+pagination and response shape are unchanged — the existing list/search tests and
+the API contract pass untouched.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| `pytest tests/integration/test_signals_list.py -q` | **13 passed** |
+| Full suite | **exit 0, 609 tests collected, 0 failures** |
+| Live corpus, default view | 200; 1–25 of 1,148,975; page 1 of 45,959; `aria-sort="descending"` on Cases; Previous/Next disabled at the edges |
+| Live corpus, `?drug=DUPIXENT&mode=primary_suspect&min_cases=50&sort_by=prr&order=asc` | 200; 1–25 of 223; every header, page and CSV link keeps `drug`, `mode`, `min_cases`, `sort_by` |
+| `GET /signals.csv?drug=DUPIXENT&min_cases=50` | 200, `text/csv`, attachment; 228 rows = `X-Export-Rows` = `X-Export-Total`; header = `EXPORT_COLUMNS`; first row `1139326, DUPIXENT, PRURITUS, all, all, 30672` |
+| Export sorted `prr asc` | rows come back ascending, i.e. the file matches the view's order |
+| Export cap | `export_signals(limit=1)` returns 1 row and the true total |
+| Unknown drug | 200 with the empty state; `/signals.csv` returns a header-only file |
+| Legacy chrome / remote assets | none |
+
+The tests seed one drug with four pairs — one PRR-screened, one ROR-only
+screened, one unscreened, and one primary-suspect duplicate — so "screened"
+means either rule, the mode toggle changes the rows, and the case floor is a
+floor. The CSV test compares exported figures against the same rows read back
+from the database, so a formatting change cannot pass silently.
+
+## What I could not verify
+
+**No browser pass.** The table's density at phone width, the filter row's wrap
+behaviour and the sticky-header feel are unverified; I checked markup, status
+codes and data, not pixels. Sorting was checked server-side (the rendered first
+row and the `aria-sort` value), not by clicking.
+
+## Decisions for you
+
+1. **No period filter.** `signal_scores.period` holds only `'all'`, so a period
+   control would offer one choice. Per-quarter counts exist in `signal_quarterly`
+   and are already on the signal page; a real period filter needs rows per
+   period first.
+2. **Default is screened-only.** With the box unchecked the list is the full
+   1,735,502 all-suspect pairs, which is a data browser rather than a signal
+   list. If you would rather that be the default, it is one line.
+3. **Export caps at 10,000 rows, ordered like the view.** Raising it is a
+   constant; streaming unbounded millions from a request thread is the thing to
+   avoid.
+4. **The verdict column is absent, not empty** — it belongs with Phase 4.
