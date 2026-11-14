@@ -98,5 +98,5 @@ def test_signals_page_renders(client):
     res = client.get("/signals")
     assert res.status_code == 200
     body = res.get_data(as_text=True)
-    assert "matching signals" in body
+    assert "Download this view as CSV" in body
     assert "500 Internal Server Error" not in body

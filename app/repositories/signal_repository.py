@@ -16,22 +16,31 @@ def connect(database_url: str):
     return psycopg2.connect(database_url, connect_timeout=10)
 
 
-def list_signals(
-    conn,
-    *,
-    drug: str | None = None,
-    event: str | None = None,
-    mode: str = "all",
-    screened_only: bool = False,
-    prr_screen: bool | None = None,
-    ror_screen: bool | None = None,
-    min_cases: int = 3,
-    sort_by: str = "a",
-    order: str = "desc",
-    page: int = 1,
-    page_size: int = 25,
-) -> dict[str, Any]:
-    """Search and paginate disproportionality signals from signal_scores."""
+SIGNAL_SORTS = {
+    "a": "a",
+    "case_count": "a",
+    "prr": "COALESCE(prr, 0)",
+    "ror": "COALESCE(ror, 0)",
+    "chi_square": "COALESCE(chi_square, 0)",
+    "drug": "drug",
+    "event": "event",
+}
+
+# Column order of the CSV export; the page and the file share one definition.
+EXPORT_COLUMNS = [
+    "signal_id", "drug", "event", "period", "mode", "a", "b", "c", "d",
+    "prr", "prr_lower", "prr_upper", "ror", "ror_lower", "ror_upper",
+    "chi_square", "prr_screen", "ror_screen", "background_n",
+    "quarters_observed", "quarters_screening",
+]
+
+
+def _signal_where(*, drug: str | None = None, event: str | None = None,
+                  mode: str = "all", screened_only: bool = False,
+                  prr_screen: bool | None = None,
+                  ror_screen: bool | None = None,
+                  min_cases: int = 3) -> tuple[str, list[Any]]:
+    """One place for the list's filter semantics, shared by page and export."""
     primary_suspect = (mode == "primary_suspect")
     where_clauses = [
         "period = 'all'",
@@ -68,18 +77,31 @@ def list_signals(
             where_clauses.append("ror_screen = %s")
             params.append(bool(ror_screen))
 
-    where_sql = " AND ".join(where_clauses)
+    return " AND ".join(where_clauses), params
 
-    valid_sorts = {
-        "a": "a",
-        "case_count": "a",
-        "prr": "COALESCE(prr, 0)",
-        "ror": "COALESCE(ror, 0)",
-        "chi_square": "COALESCE(chi_square, 0)",
-        "drug": "drug",
-        "event": "event",
-    }
-    col = valid_sorts.get(sort_by.lower(), "a")
+
+def list_signals(
+    conn,
+    *,
+    drug: str | None = None,
+    event: str | None = None,
+    mode: str = "all",
+    screened_only: bool = False,
+    prr_screen: bool | None = None,
+    ror_screen: bool | None = None,
+    min_cases: int = 3,
+    sort_by: str = "a",
+    order: str = "desc",
+    page: int = 1,
+    page_size: int = 25,
+) -> dict[str, Any]:
+    """Search and paginate disproportionality signals from signal_scores."""
+    where_sql, params = _signal_where(
+        drug=drug, event=event, mode=mode, screened_only=screened_only,
+        prr_screen=prr_screen, ror_screen=ror_screen, min_cases=min_cases,
+    )
+
+    col = SIGNAL_SORTS.get(sort_by.lower(), "a")
     dir_sql = "ASC" if order.lower() == "asc" else "DESC"
     order_sql = f"{col} {dir_sql}, signal_id {dir_sql}"
 
@@ -120,6 +142,48 @@ def list_signals(
         "has_next": page < total_pages,
         "has_prev": page > 1,
     }
+
+
+
+
+def export_signals(conn, *, drug: str | None = None, event: str | None = None,
+                   mode: str = "all", screened_only: bool = False,
+                   prr_screen: bool | None = None,
+                   ror_screen: bool | None = None,
+                   min_cases: int = 3,
+                   sort_by: str = "a", order: str = "desc",
+                   limit: int = 10000) -> tuple[list[dict[str, Any]], int]:
+    """The filtered list as rows for CSV, capped, with the untruncated total.
+
+    Caps at `limit` rows so a stray filter cannot stream millions of pairs;
+    the caller reports the true total next to the download.
+    """
+    where_sql, params = _signal_where(
+        drug=drug, event=event, mode=mode, screened_only=screened_only,
+        prr_screen=prr_screen, ror_screen=ror_screen, min_cases=min_cases,
+    )
+    column = SIGNAL_SORTS.get(sort_by.lower(), "a")
+    direction = "ASC" if order.lower() == "asc" else "DESC"
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}",
+                    tuple(params))
+        total = cur.fetchone()["total"]
+        cur.execute(
+            f"""
+            SELECT signal_id, drug, event, period,
+                   CASE WHEN primary_suspect_mode THEN 'primary_suspect' ELSE 'all' END AS mode,
+                   a, b, c, d, prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
+                   chi_square, prr_screen, ror_screen, background_n,
+                   quarters_observed, quarters_screening
+            FROM signal_scores
+            WHERE {where_sql}
+            ORDER BY {column} {direction}, signal_id {direction}
+            LIMIT %s
+            """,
+            tuple(params + [max(1, int(limit))]),
+        )
+        rows = [dict(row) for row in cur.fetchall()]
+    return rows, total
 
 
 def get_signal_by_id(conn, signal_id: int) -> dict[str, Any] | None:
@@ -565,7 +629,11 @@ def corpus_facts(conn) -> dict[str, Any]:
                   WHERE period = 'all' AND NOT primary_suspect_mode) AS pairs,
                 (SELECT COUNT(*) FROM signal_scores
                   WHERE period = 'all' AND NOT primary_suspect_mode
-                    AND prr_screen) AS screened_pairs
+                    AND prr_screen) AS screened_pairs,
+                -- The list's own definition of "screened": either rule passing.
+                (SELECT COUNT(*) FROM signal_scores
+                  WHERE period = 'all' AND NOT primary_suspect_mode
+                    AND (prr_screen OR ror_screen)) AS screened_pairs_either
             """
         )
         return dict(cur.fetchone())

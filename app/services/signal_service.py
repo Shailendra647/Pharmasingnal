@@ -9,6 +9,7 @@ from typing import Any
 
 from app.config import settings
 from app.repositories import signal_repository as repo
+from app.repositories.signal_repository import EXPORT_COLUMNS  # noqa: F401
 
 SCIENTIFIC_DISCLAIMER = (
     "Decision-support screening prototype based on public FAERS spontaneous reports. "
@@ -101,6 +102,41 @@ class SignalService:
             }
             result["scientific_disclaimer"] = SCIENTIFIC_DISCLAIMER
             return result
+        finally:
+            conn.close()
+
+    def export_signals(
+        self,
+        *,
+        drug: str | None = None,
+        event: str | None = None,
+        mode: str = "all",
+        screened_only: bool = False,
+        min_cases: int | str = 3,
+        sort_by: str = "a",
+        order: str = "desc",
+        limit: int = 10000,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Rows for the CSV export plus the untruncated total behind them."""
+        if mode not in ("all", "primary_suspect"):
+            mode = "all"
+        try:
+            min_cases = max(1, int(min_cases))
+        except (TypeError, ValueError):
+            min_cases = 3
+        conn = repo.connect(self.database_url)
+        try:
+            return repo.export_signals(
+                conn,
+                drug=drug,
+                event=event,
+                mode=mode,
+                screened_only=screened_only,
+                min_cases=min_cases,
+                sort_by=sort_by,
+                order=order,
+                limit=limit,
+            )
         finally:
             conn.close()
 

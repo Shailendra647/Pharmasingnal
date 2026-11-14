@@ -5,14 +5,16 @@ Routes only parse, call, and serialize.
 """
 from __future__ import annotations
 
+import csv
 import hmac
+import io
 from functools import wraps
 from pathlib import Path
 from flask import Flask, Blueprint, current_app, jsonify, request, render_template, redirect, abort
 
 from app.config import settings
 from app.services.system_service import SystemService
-from app.services.signal_service import SignalService
+from app.services.signal_service import EXPORT_COLUMNS, SignalService
 from app.services.refresh_service import RefreshService
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -178,6 +180,27 @@ def search_events():
     return jsonify(payload), 200
 
 
+# Rows per CSV export. A filter can match a million pairs; the page reports the
+# untruncated total beside the link, so the cap is never silent.
+EXPORT_ROW_LIMIT = 10_000
+
+
+def _signal_filters_from_args() -> dict:
+    """The list's filter set, parsed once for the page and the export."""
+    screened_raw = request.args.get("screened_only")
+    return {
+        "drug": (request.args.get("drug") or "").strip() or None,
+        "event": (request.args.get("event") or "").strip() or None,
+        "mode": request.args.get("mode", "all"),
+        # The page opens on screened pairs; unchecking the box sends 0.
+        "screened_only": True if screened_raw is None
+        else screened_raw.lower() in ("1", "true", "yes", "on"),
+        "min_cases": request.args.get("min_cases", 3),
+        "sort_by": request.args.get("sort_by", "a"),
+        "order": request.args.get("order", "desc"),
+    }
+
+
 # ============================================================================
 # Web Pages (spec §14–17, §40)
 # ============================================================================
@@ -199,24 +222,41 @@ def dashboard_page():
 
 @pages_bp.get("/signals")
 def signals_page():
-    screened_only = request.args.get("screened_only", "").lower() in ("true", "1", "yes")
-    signals_data = _signal_service().list_signals(
-        drug=request.args.get("drug"),
-        event=request.args.get("event"),
-        mode=request.args.get("mode", "all"),
-        screened_only=screened_only,
-        min_cases=request.args.get("min_cases", 3),
-        sort_by=request.args.get("sort_by", "a"),
-        order=request.args.get("order", "desc"),
+    # Phase 3.4: one dense table, filters in the URL, same filters behind the
+    # CSV export so the file always matches what is on screen.
+    filters = _signal_filters_from_args()
+    service = _signal_service()
+    signals_data = service.list_signals(
+        **filters,
         page=request.args.get("page", 1),
-        page_size=request.args.get("page_size", 25),
+        page_size=25,
     )
     return render_template(
         "signals.html",
         signals=signals_data,
         filters=signals_data["filters"],
+        corpus=service.get_corpus_facts(),
+        export_limit=EXPORT_ROW_LIMIT,
         active_nav="signals",
     )
+
+
+@pages_bp.get("/signals.csv")
+def signals_csv():
+    filters = _signal_filters_from_args()
+    rows, total = _signal_service().export_signals(**filters, limit=EXPORT_ROW_LIMIT)
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=EXPORT_COLUMNS,
+                            extrasaction="ignore", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    response = current_app.response_class(buffer.getvalue(), mimetype="text/csv")
+    response.headers["Content-Disposition"] = (
+        'attachment; filename="pharmasignal-signals.csv"'
+    )
+    response.headers["X-Export-Rows"] = str(len(rows))
+    response.headers["X-Export-Total"] = str(total)
+    return response
 
 
 @pages_bp.get("/signals/<int:signal_id>")

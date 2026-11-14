@@ -1,231 +1,183 @@
-{% extends "base.html" %}
+{% extends "ds_base.html" %}
 
-{% block title %}Signal Explorer — PharmaSignal Intelligence{% endblock %}
-{% block meta_description %}Explore, filter, and discover FAERS disproportionality signals across all suspect and primary-suspect drugs.{% endblock %}
+{% block title %}Signals — every screened drug–reaction pair{% endblock %}
+{% block meta_description %}Filter the screened FAERS drug–reaction pairs by drug, reaction, mode and case floor. Every row is linkable and the filtered view exports as CSV.{% endblock %}
+
+{% macro sort_link(key, label) -%}
+  {%- set active = filters.sort_by == key -%}
+  {%- set next_order = 'asc' if (not active or filters.order == 'desc') else 'desc' -%}
+  <a href="{{ url_for('pages.signals_page', drug=filters.drug or None, event=filters.event or None,
+                      mode=filters.mode, screened_only='1' if filters.screened_only else '0',
+                      min_cases=filters.min_cases, sort_by=key, order=next_order) }}">{{ label }}</a>
+{%- endmacro %}
 
 {% block content %}
-<section class="page-header" id="explorer-header">
-  <div>
-    <h1 class="page-title">Disproportionality Signal Explorer</h1>
-    <p class="page-description">
-      Real-time querying over {{ "{:,}".format(signals.total) }} adverse event disproportionality signals.
-      Screened criteria: <strong>PRR &ge; 2.0, &chi;&sup2; &ge; 4.0, a &ge; 3</strong> (Evans et al.).
-    </p>
+<header class="ds-page-header">
+  <p class="ds-eyebrow">Screened pairs &middot; {{ corpus.quarter_first }}–{{ corpus.quarter_last }}</p>
+  <h1 class="ds-page-header__title">Signals</h1>
+  <p class="ds-page-header__standfirst">
+    {{ signals.total|number_format }} pairs match this filter out of
+    {{ corpus.screened_pairs_either|number_format }} in the corpus that pass screening
+    by either rule (PRR ≥ 2 or ROR &gt; 1).
+    The list is the naive view; the signal page is where a pair's history and its
+    checks live.
+  </p>
+  <div class="ds-meta">
+    <span class="ds-meta__item">PRR ≥ 2 &middot; χ² ≥ 4 &middot; a ≥ 3</span>
+    <span class="ds-meta__item">{{ 'primary-suspect mode' if filters.mode == 'primary_suspect' else 'all suspect drugs' }}</span>
+    <span class="ds-meta__item">{{ 'screened only' if filters.screened_only else 'screened and unscreened' }}</span>
   </div>
-</section>
+</header>
 
-<!-- Filter Card -->
-<section class="glass-card" style="margin-bottom: 2rem;" id="filter-section">
-  <form method="GET" action="/signals" id="signals-filter-form">
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.25rem;">
-      <!-- Drug Input -->
-      <div>
-        <label for="search-drug-input" style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:0.4rem;">
-          Drug Name
-        </label>
-        <div class="input-group">
-          <input type="text" id="search-drug-input" name="drug" class="input-field" placeholder="e.g. METFORMIN, REPATHA" value="{{ filters.drug or '' }}" autocomplete="off">
-          <div id="drug-autocomplete-list" class="autocomplete-dropdown" style="display:none; position:absolute; top:100%; left:0; right:0; background:var(--bg-secondary); border:1px solid var(--border-glass); border-radius:var(--radius-md); z-index:50; max-height:220px; overflow-y:auto;"></div>
-        </div>
-      </div>
-
-      <!-- Event Input -->
-      <div>
-        <label for="search-event-input" style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:0.4rem;">
-          Adverse Reaction
-        </label>
-        <div class="input-group">
-          <input type="text" id="search-event-input" name="event" class="input-field" placeholder="e.g. NAUSEA, PRURITUS" value="{{ filters.event or '' }}" autocomplete="off">
-          <div id="event-autocomplete-list" class="autocomplete-dropdown" style="display:none; position:absolute; top:100%; left:0; right:0; background:var(--bg-secondary); border:1px solid var(--border-glass); border-radius:var(--radius-md); z-index:50; max-height:220px; overflow-y:auto;"></div>
-        </div>
-      </div>
-
-      <!-- Mode Selector -->
-      <div>
-        <label for="mode-select" style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:0.4rem;">
-          Analysis Mode
-        </label>
-        <select id="mode-select" name="mode" class="input-field">
-          <option value="all" {% if filters.mode == 'all' %}selected{% endif %}>All Suspect Drugs (PS/SS)</option>
-          <option value="primary_suspect" {% if filters.mode == 'primary_suspect' %}selected{% endif %}>Primary Suspect Only (PS/SUS)</option>
-        </select>
-      </div>
-
-      <!-- Screening Filter -->
-      <div>
-        <label for="screened-select" style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:0.4rem;">
-          Screening Threshold
-        </label>
-        <select id="screened-select" name="screened_only" class="input-field">
-          <option value="false" {% if not filters.screened_only %}selected{% endif %}>All Pairs (a &ge; {{ filters.min_cases }})</option>
-          <option value="true" {% if filters.screened_only %}selected{% endif %}>Screened Only (PRR &ge; 2 &amp; &chi;&sup2; &ge; 4)</option>
-        </select>
-      </div>
-
-      <!-- Min Cases -->
-      <div>
-        <label for="min-cases-input" style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:0.4rem;">
-          Min Cases (a)
-        </label>
-        <input type="number" id="min-cases-input" name="min_cases" class="input-field" min="1" max="10000" value="{{ filters.min_cases or 3 }}">
-      </div>
-
-      <!-- Sort By -->
-      <div>
-        <label for="sort-select" style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted); display:block; margin-bottom:0.4rem;">
-          Sort By
-        </label>
-        <select id="sort-select" name="sort_by" class="input-field">
-          <option value="a" {% if filters.sort_by == 'a' %}selected{% endif %}>Case Count (a)</option>
-          <option value="prr" {% if filters.sort_by == 'prr' %}selected{% endif %}>PRR Score</option>
-          <option value="ror" {% if filters.sort_by == 'ror' %}selected{% endif %}>ROR Score</option>
-          <option value="chi_square" {% if filters.sort_by == 'chi_square' %}selected{% endif %}>Yates &chi;&sup2;</option>
-          <option value="drug" {% if filters.sort_by == 'drug' %}selected{% endif %}>Drug Name (A-Z)</option>
-          <option value="event" {% if filters.sort_by == 'event' %}selected{% endif %}>Event Name (A-Z)</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- Quick Focus Drugs Chips -->
-    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1.25rem;">
-      <span style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:600; margin-right:0.25rem;">Focus Chips:</span>
-      <a href="/signals?drug=METFORMIN" class="chip">METFORMIN</a>
-      <a href="/signals?drug=IBUPROFEN" class="chip">IBUPROFEN</a>
-      <a href="/signals?drug=SERTRALINE" class="chip">SERTRALINE</a>
-      <a href="/signals?drug=ATORVASTATIN" class="chip">ATORVASTATIN</a>
-      <a href="/signals?drug=OMEPRAZOLE" class="chip">OMEPRAZOLE</a>
-      <a href="/signals?drug=MOUNJARO" class="chip">MOUNJARO</a>
-      <a href="/signals?drug=DUPIXENT" class="chip">DUPIXENT</a>
-    </div>
-
-    <!-- Form Actions -->
-    <div style="display:flex; justify-content:flex-end; gap:0.75rem;">
-      <a href="/signals" class="btn btn-secondary btn-sm" id="btn-reset-filters">Reset Filters</a>
-      <button type="submit" class="btn btn-primary btn-sm" id="btn-apply-filters">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
-        </svg>
-        Apply Filters
-      </button>
-    </div>
-  </form>
-</section>
-
-<!-- Results Table -->
-<section class="glass-card" id="results-table-card">
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
-    <div style="font-size:0.9rem; color:var(--text-secondary);">
-      Showing <strong>{{ signals['items']|length }}</strong> of <strong>{{ "{:,}".format(signals.total) }}</strong> matching signals
-      (Page {{ signals.page }} of {{ signals.total_pages }})
-    </div>
-    <div style="font-size:0.8rem; font-family:var(--font-mono); color:var(--text-muted);">
-      Mode: <span style="color:var(--cyan-400);">{{ filters.mode }}</span>
-    </div>
+<form class="ds-filters" method="get" action="{{ url_for('pages.signals_page') }}" role="search">
+  <div class="ds-field">
+    <label class="ds-field__label" for="f-drug">Drug</label>
+    <input id="f-drug" name="drug" type="search" value="{{ filters.drug or '' }}"
+           placeholder="e.g. DUPIXENT" autocomplete="off">
   </div>
-
-  <div class="table-container">
-    <table class="data-table" id="signals-main-table">
-      <thead>
-        <tr>
-          <th>Drug</th>
-          <th>Adverse Event</th>
-          <th>Cases (a)</th>
-          <th>Drug Total (a+b)</th>
-          <th>PRR [95% CI]</th>
-          <th>ROR [95% CI]</th>
-          <th>&chi;&sup2;</th>
-          <th>Screening</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if signals['items'] %}
-          {% for s in signals['items'] %}
-          <tr>
-            <td>
-              <a href="/drugs/{{ s.drug }}" style="color:#fff; font-weight:600; text-decoration:none;" class="hover-underline">
-                {{ s.drug }}
-              </a>
-            </td>
-            <td>
-              <a href="/events/{{ s.event }}" style="color:var(--text-accent); text-decoration:none;" class="hover-underline">
-                {{ s.event }}
-              </a>
-            </td>
-            <td class="code-cell" style="font-weight:600;">{{ "{:,}".format(s.a) }}</td>
-            <td class="code-cell" style="color:var(--text-secondary);">{{ "{:,}".format(s.a + s.b) }}</td>
-            <td class="code-cell">
-              {% if s.prr %}
-                <span class="{% if s.prr_screen %}stat-highlight-emerald{% endif %}" style="font-weight:600;">{{ "%.2f"|format(s.prr) }}</span>
-                {% if s.prr_lower and s.prr_upper %}
-                  <span style="font-size:0.72rem; color:var(--text-muted); display:block;">[{{ "%.2f"|format(s.prr_lower) }}, {{ "%.2f"|format(s.prr_upper) }}]</span>
-                {% endif %}
-              {% else %}
-                <span style="color:var(--text-muted);">N/A</span>
-              {% endif %}
-            </td>
-            <td class="code-cell">
-              {% if s.ror %}
-                <span>{{ "%.2f"|format(s.ror) }}</span>
-                {% if s.ror_lower and s.ror_upper %}
-                  <span style="font-size:0.72rem; color:var(--text-muted); display:block;">[{{ "%.2f"|format(s.ror_lower) }}, {{ "%.2f"|format(s.ror_upper) }}]</span>
-                {% endif %}
-              {% else %}
-                <span style="color:var(--text-muted);">N/A</span>
-              {% endif %}
-            </td>
-            <td class="code-cell">
-              {{ "{:,.1f}".format(s.chi_square) if s.chi_square else "N/A" }}
-            </td>
-            <td>
-              {% if s.prr_screen %}
-                <span class="badge badge-screened" title="PRR &ge; 2, Chi2 &ge; 4, a &ge; 3">PRR PASS</span>
-              {% elif s.ror_screen %}
-                <span class="badge badge-warning" title="ROR lower 95% bound > 1">ROR PASS</span>
-              {% else %}
-                <span class="badge badge-neutral">UNSCREENED</span>
-              {% endif %}
-              {% if s.continuity_corrected %}
-                <span class="badge badge-warning" title="Zero-cell continuity correction applied (+0.5)">CC</span>
-              {% endif %}
-            </td>
-            <td>
-              <a href="/signals/{{ s.signal_id }}" class="btn btn-secondary btn-sm" style="padding:0.25rem 0.65rem; font-size:0.75rem;">
-                Details &rarr;
-              </a>
-            </td>
-          </tr>
-          {% endfor %}
-        {% else %}
-          <tr>
-            <td colspan="9" style="text-align:center; padding:3rem; color:var(--text-muted);">
-              No adverse event signals matched the specified criteria. Try loosening filters or lowering minimum cases.
-            </td>
-          </tr>
-        {% endif %}
-      </tbody>
-    </table>
+  <div class="ds-field">
+    <label class="ds-field__label" for="f-event">Reaction</label>
+    <input id="f-event" name="event" type="search" value="{{ filters.event or '' }}"
+           placeholder="e.g. MENINGIOMA" autocomplete="off">
   </div>
-
-  <!-- Pagination Controls -->
-  {% if signals.total_pages > 1 %}
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1.5rem; flex-wrap:wrap; gap:1rem;" id="pagination-controls">
-    <div style="font-size:0.85rem; color:var(--text-secondary);">
-      Page {{ signals.page }} of {{ signals.total_pages }}
-    </div>
-    <div style="display:flex; gap:0.5rem;">
-      {% if signals.has_prev %}
-      <a href="/signals?page={{ signals.page - 1 }}&drug={{ filters.drug or '' }}&event={{ filters.event or '' }}&mode={{ filters.mode }}&screened_only={{ filters.screened_only }}&min_cases={{ filters.min_cases }}&sort_by={{ filters.sort_by }}&order={{ filters.order }}" class="btn btn-secondary btn-sm" id="btn-prev-page">
-        &larr; Previous
-      </a>
-      {% endif %}
-      {% if signals.has_next %}
-      <a href="/signals?page={{ signals.page + 1 }}&drug={{ filters.drug or '' }}&event={{ filters.event or '' }}&mode={{ filters.mode }}&screened_only={{ filters.screened_only }}&min_cases={{ filters.min_cases }}&sort_by={{ filters.sort_by }}&order={{ filters.order }}" class="btn btn-secondary btn-sm" id="btn-next-page">
-        Next &rarr;
-      </a>
-      {% endif %}
-    </div>
+  <div class="ds-field">
+    <label class="ds-field__label" for="f-mode">Mode</label>
+    <select id="f-mode" name="mode">
+      <option value="all" {% if filters.mode == 'all' %}selected{% endif %}>All suspect drugs</option>
+      <option value="primary_suspect" {% if filters.mode == 'primary_suspect' %}selected{% endif %}>Primary suspect only</option>
+    </select>
   </div>
-  {% endif %}
-</section>
+  <div class="ds-field">
+    <label class="ds-field__label" for="f-min">Minimum cases</label>
+    <input id="f-min" name="min_cases" type="number" min="1" step="1"
+           value="{{ filters.min_cases }}" inputmode="numeric">
+  </div>
+  <div class="ds-field ds-field--check">
+    <input id="f-screened" name="screened_only" type="checkbox" value="1"
+           {% if filters.screened_only %}checked{% endif %}>
+    <label for="f-screened">Screened pairs only (PRR ≥ 2 or ROR &gt; 1)</label>
+  </div>
+  <div class="ds-field">
+    <label class="ds-field__label" for="f-sort">Sort by</label>
+    <select id="f-sort" name="sort_by">
+      <option value="a" {% if filters.sort_by == 'a' %}selected{% endif %}>Cases</option>
+      <option value="prr" {% if filters.sort_by == 'prr' %}selected{% endif %}>PRR</option>
+      <option value="ror" {% if filters.sort_by == 'ror' %}selected{% endif %}>ROR</option>
+      <option value="chi_square" {% if filters.sort_by == 'chi_square' %}selected{% endif %}>χ²</option>
+      <option value="drug" {% if filters.sort_by == 'drug' %}selected{% endif %}>Drug name</option>
+      <option value="event" {% if filters.sort_by == 'event' %}selected{% endif %}>Reaction name</option>
+    </select>
+  </div>
+  <div class="ds-field">
+    <label class="ds-field__label" for="f-order">Order</label>
+    <select id="f-order" name="order">
+      <option value="desc" {% if filters.order == 'desc' %}selected{% endif %}>Descending</option>
+      <option value="asc" {% if filters.order == 'asc' %}selected{% endif %}>Ascending</option>
+    </select>
+  </div>
+  <div class="ds-filters__actions">
+    <button class="ds-btn" type="submit">Apply</button>
+    <a class="ds-meta" href="{{ url_for('pages.signals_page') }}">Reset</a>
+  </div>
+</form>
+
+<p class="ds-meta" style="margin-top: var(--s-3);">
+  Showing
+  {% if signals.total %}
+    {{ ((signals.page - 1) * signals.page_size + 1)|number_format }}–{{ ([signals.page * signals.page_size, signals.total]|min)|number_format }}
+    of {{ signals.total|number_format }}
+  {% else %}0 of 0{% endif %}
+  &middot; page {{ signals.page }} of {{ signals.total_pages }}
+  &middot;
+  <a href="{{ url_for('pages.signals_csv', drug=filters.drug or None, event=filters.event or None,
+                      mode=filters.mode, screened_only='1' if filters.screened_only else '0',
+                      min_cases=filters.min_cases) }}">Download this view as CSV</a>
+  ({{ [signals.total, export_limit]|min|number_format }} rows{% if signals.total > export_limit %}, capped from {{ signals.total|number_format }}{% endif %})
+</p>
+
+{% if signals["items"] %}
+<div class="ds-table-wrap">
+  <table class="ds-table ds-table--compact" id="signals-table">
+    <caption>
+      Screened pairs, sorted by
+      {% if filters.sort_by == 'a' %}cases{% elif filters.sort_by == 'prr' %}PRR{% elif filters.sort_by == 'ror' %}ROR{% elif filters.sort_by == 'chi_square' %}χ²{% elif filters.sort_by == 'drug' %}drug name{% else %}reaction name{% endif %}
+      ({{ 'ascending' if filters.order == 'asc' else 'descending' }})
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col" {% if filters.sort_by == 'drug' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('drug', 'Drug') }}
+        </th>
+        <th scope="col" {% if filters.sort_by == 'event' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('event', 'Reaction') }}
+        </th>
+        <th scope="col" class="num" {% if filters.sort_by == 'a' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('a', 'Cases') }}
+        </th>
+        <th scope="col" class="num" {% if filters.sort_by == 'prr' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('prr', 'PRR (95% CI)') }}
+        </th>
+        <th scope="col" class="num" {% if filters.sort_by == 'ror' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('ror', 'ROR') }}
+        </th>
+        <th scope="col" class="num" {% if filters.sort_by == 'chi_square' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('chi_square', 'Yates χ²') }}
+        </th>
+        <th scope="col" class="num">Quarters ≥3</th>
+        <th scope="col"><span class="ds-visually-hidden">Open</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in signals["items"] %}
+      <tr>
+        <td><a href="/drugs/{{ row.drug }}">{{ row.drug }}</a></td>
+        <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+        <td class="num">{{ row.a|number_format }}</td>
+        <td class="num">
+          {% if row.prr is not none %}
+            {{ '%.2f'|format(row.prr) }}
+            <span class="ds-table__quarters">({{ '%.2f'|format(row.prr_lower) }}–{{ '%.2f'|format(row.prr_upper) }})</span>
+          {% else %}—{% endif %}
+        </td>
+        <td class="num">{{ '%.2f'|format(row.ror) if row.ror is not none else '—' }}</td>
+        <td class="num">{{ row.chi_square|number2 }}</td>
+        <td class="num ds-table__quarters">{{ row.quarters_screening }}/{{ row.quarters_observed }}</td>
+        <td><a href="/signals/{{ row.signal_id }}">Open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<nav class="ds-pagination" aria-label="Pagination">
+  <span class="ds-meta">Page {{ signals.page }} of {{ signals.total_pages }}</span>
+  <span class="ds-pagination__links">
+    <a href="{{ url_for('pages.signals_page', drug=filters.drug or None, event=filters.event or None,
+                        mode=filters.mode, screened_only='1' if filters.screened_only else '0',
+                        min_cases=filters.min_cases, sort_by=filters.sort_by, order=filters.order,
+                        page=[signals.page - 1, 1]|max) }}"
+       {% if not signals.has_prev %}aria-disabled="true"{% endif %} rel="prev">← Previous</a>
+    <a href="{{ url_for('pages.signals_page', drug=filters.drug or None, event=filters.event or None,
+                        mode=filters.mode, screened_only='1' if filters.screened_only else '0',
+                        min_cases=filters.min_cases, sort_by=filters.sort_by, order=filters.order,
+                        page=signals.total_pages) }}">Last</a>
+    <a href="{{ url_for('pages.signals_page', drug=filters.drug or None, event=filters.event or None,
+                        mode=filters.mode, screened_only='1' if filters.screened_only else '0',
+                        min_cases=filters.min_cases, sort_by=filters.sort_by, order=filters.order,
+                        page=[signals.page + 1, signals.total_pages]|min) }}"
+       {% if not signals.has_next %}aria-disabled="true"{% endif %} rel="next">Next →</a>
+  </span>
+</nav>
+{% else %}
+<div class="ds-state" style="margin-top: var(--s-5);">
+  <p class="ds-state__kicker">No matching pairs</p>
+  <p class="ds-state__title">Nothing matches these filters</p>
+  <p class="ds-state__body">
+    No drug–reaction pair meets this combination with at least
+    {{ filters.min_cases }} cases. Lowering the case floor or clearing the names is the
+    next step; it changes which pairs are listed, not any statistic.
+  </p>
+  <a class="ds-btn ds-state__action" href="{{ url_for('pages.signals_page') }}">Reset the filters</a>
+</div>
+{% endif %}
 {% endblock %}
