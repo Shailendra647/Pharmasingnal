@@ -148,3 +148,100 @@ fixture corpus happens to contain.
 3.3 signal detail · 3.4 signals list · 3.5 stories + `content/stories/*.md` ·
 3.6 method · 3.7 audit ledger · 3.8 API docs · print stylesheet · the legacy
 `base.html`/`index.css` removal.
+
+---
+
+# Phase 3.3 — Signal detail (verdict first)
+
+Status: **3.3 complete.** `/signals/<id>` is rebuilt on the design system. The
+Phase 4 verdict layer is still absent; this page grades only what it can
+measure and says so.
+
+## What the page does, in the briefed order
+
+1. **Breadcrumb and title** — Home / Signals / drug / reaction, with the pair as
+   the page title and both names linking to their profiles.
+2. **Verdict panel** — one headline verdict, one plain sentence of why, then a
+   checklist of three checks, each with pass/review/insufficient glyph, its name
+   and the measured value:
+   - *Quarterly consistency* — from `app/statistics/qprofile.profile_verdict`,
+     an existing hand-tested module; the count of evaluable quarters is printed.
+   - *Screening rules* — PRR, ROR, Yates χ² and `a`, with which rule passed.
+   - *Primary-suspect robustness* — the stored primary-suspect counterpart's
+     PRR, or "no primary-suspect analysis stored" when there is none.
+
+   The verdict is one of four: **Consistent across quarters**, **Mixed across
+   quarters**, **Elevation is recent**, **Insufficient quarterly history** —
+   the four kinds `qprofile` returns, mapped to the four badges. Three checks
+   the brief lists (submission burst, notoriety ramp, confounding) plus label
+   status are named on the page as *not scored yet*, because their verdict
+   layer is Phase 4 and inventing them here would be fake precision.
+3. **"What this number means"** — the PRR in a sentence, the four 2×2 cells
+   spelled out in words, and the standing caveat that this compares reporting
+   patterns and is not risk.
+4. **Evidence** — a dot-and-whisker forest of PRR and ROR, all-suspect and
+   primary-suspect, on one log axis with reference lines at 1 and 2; and a
+   two-panel quarterly chart (case bars above, the pair's quarterly PRR below)
+   sharing one x axis, hollow marks below the 3-case floor, the pooled PRR as a
+   dashed rule, quarters labelled once.
+5. **Arithmetic and screening** — the 2×2 table with row and column totals, the
+   PRR calculation written out with the actual numbers (it is computed in the
+   template from a/b/c/d, so the printed ratio cannot drift from the cells),
+   the confidence intervals, the continuity-correction flag and each screening
+   result.
+6. **Co-reported reactions** — top 10 other terms in the pair's cases, with the
+   share of pair cases; empty state explains that a missing list is a fact about
+   the records.
+7. **Cite, share, download** — drug and reaction links, `/api/signals/<id>`,
+   an absolute permalink, a copy-citation button, and a citation block stamped
+   with the FAERS range, refresh date and corpus N.
+
+## Data and code
+
+| Piece | Where |
+|---|---|
+| `get_pair_quarterly` | one query: co-occurrence `a`, drug cases, event cases and background N per quarter, from `signal_quarterly` plus live current-case counts |
+| `get_co_events` | top other `case_events` terms within the pair's cases |
+| `get_signal_page` | composes detail + series (quarterly PRR via `qprofile.quarter_prr`) + verdict + checks + forest rows + co-event shares |
+| `_verdict_view`, `_signal_checks`, `_forest_rows` | pure functions, unit-tested without a database |
+| `DS.chart.quarterly` | the two-panel chart; `miniForest` already existed |
+| `number2` filter | grouped two-decimal figures, so χ² prints `5,437.80` not `5437.8` (the Phase 1 formatting contract) |
+
+The old `signal_detail.html` remains on disk, unrendered, and is not touched in
+this phase — its worktree edits are someone else's pending change.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| `pytest tests/unit/test_signal_verdict_view.py tests/integration/test_signal_page.py -q` | **23 passed** (11 unit, 12 integration) |
+| Full suite | **exit 0, 596 passed**, no failures |
+| Live corpus, signal `#1139326` (DUPIXENT/PRURITUS) | 200; verdict "Consistent across quarters"; checks pass/pass/pass; arithmetic `[30672/212423] / [42094/2619352] = 8.9849`, matching the stored PRR |
+| Live corpus, an unscreened pair | 200; verdict "Mixed across quarters", screening check marked review |
+| Unknown id | 404 |
+| Legacy chrome / remote assets | none (the permalink is deliberately absolute and same-origin) |
+
+The integration tests seed one synthetic pair with known a/b/c/d, four quarters
+and three extra reactions, then assert the printed sentence, every 2×2 cell,
+the written-out formula, the co-event shares, and that an adequately exposed but
+sparse pair is graded *insufficient* rather than guessed.
+
+## What I could not verify
+
+**No browser pass.** The forest, the two-panel quarterly chart, the verdict
+panel's spacing and the copy-citation button have not been looked at. The charts'
+geometry is computed from the data, but whether the stacked panels read well at
+phone width is unverified.
+
+## Decisions for you
+
+1. **Three of the six briefed checks are not scored.** I will not print a
+   verdict for submission-burst, notoriety or confounding before Phase 4 wires
+   `regime.py` and `confounding.py` in. The page states this plainly instead of
+   showing empty glyphs.
+2. **"Insufficient" uses the amber check mark**, because the component set has
+   pass/review/fail only. If insufficient should read as neutral grey, that is a
+   one-line CSS addition.
+3. **The quarterly PRR needs a 10-case drug exposure floor** (qprofile's own
+   threshold). On small-corpus pairs everything grades insufficient — correct,
+   but worth knowing before judging the page on fixture data.
