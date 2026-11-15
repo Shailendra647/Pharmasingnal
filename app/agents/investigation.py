@@ -13,6 +13,7 @@ Follows Rule 8 (no extra agents) and the verification contract:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -34,6 +35,34 @@ SCIENTIFIC_DISCLAIMER = (
 )
 
 _SENTENCE_TERMINATORS = (". ", "! ", "? ")
+
+
+def _citation_payload(
+    citations: list[Citation],
+    chunks: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Attach each quote's provenance (section and label URL) to the report.
+
+    A quoted span alone gives a reader no way back to the label it came from;
+    the retrieved chunk is the only place that provenance lives, so it is
+    carried into the payload instead of being dropped at the report boundary.
+    """
+    by_id = {
+        chunk.get("chunk_id"): chunk
+        for chunk in chunks
+        if isinstance(chunk, dict) and chunk.get("chunk_id")
+    }
+    payload: list[dict[str, Any]] = []
+    for citation in citations:
+        chunk = by_id.get(citation.chunk_id) or {}
+        payload.append({
+            "chunk_id": citation.chunk_id,
+            "quoted_span": citation.quoted_span,
+            "section": chunk.get("section"),
+            "subsection": chunk.get("subsection"),
+            "source_url": chunk.get("source_url"),
+        })
+    return payload
 
 
 def derive_structured_claims(
@@ -61,6 +90,23 @@ def derive_structured_claims(
     return claims
 
 
+def _sentence_end(text: str, start: int) -> int:
+    """Index just past the sentence containing position ``start``.
+
+    A period between digits or before a closing paren — "(5.1)", "2.5 mg" —
+    is a reference or a number, not the end of a sentence, so the scan steps
+    past it rather than cutting the quote mid-reference.
+    """
+    for match in re.finditer(r"[.!?](?=\s|$)", text[start:]):
+        pos = start + match.start()
+        prev = text[pos - 1:pos]
+        nxt = text[pos + 1:pos + 2]
+        if prev.isdigit() and (nxt.isdigit() or nxt == ")"):
+            continue
+        return pos + 1
+    return len(text)
+
+
 def extract_citation_snippet(text: str, matched_terms: list[str] | None) -> str | None:
     """Return a verbatim sentence containing the first matched term.
 
@@ -81,13 +127,19 @@ def extract_citation_snippet(text: str, matched_terms: list[str] | None) -> str 
             if pos > start:
                 start = pos
         start = 0 if start < 0 else start + 2
-        end = text.find(".", idx)
-        end = len(text) if end == -1 else end + 1
+        end = _sentence_end(text, idx)
         candidate = text[start:end].strip().lstrip(",;:").strip()
-        if 10 <= len(candidate) <= 300:
+        if 10 <= len(candidate) <= 400:
             return candidate
     stripped = text.strip()
-    return stripped[:150] if stripped else None
+    if not stripped:
+        return None
+    if len(stripped) <= 150:
+        return stripped
+    # Long sentence with no usable span: keep a verbatim prefix, but end it on
+    # a word boundary so the quote never stops mid-word.
+    head = stripped[:150]
+    return head.rsplit(" ", 1)[0] if " " in head else head
 
 
 @dataclass
@@ -102,6 +154,9 @@ class InvestigationState:
     database_conn: Any = None
     signal_data: dict[str, Any] | None = None
     retrieved_chunks: list[dict[str, Any]] = field(default_factory=list)
+    # "present" / "absent" / "unknown": whether the corpus holds any label for
+    # this drug at all, so an empty retrieval can be read correctly.
+    label_corpus: str = "unknown"
     draft_summary: str = ""
     claims: list[StructuredClaim] = field(default_factory=list)
     citations: list[Citation] = field(default_factory=list)
@@ -205,7 +260,34 @@ class InvestigationWorkflow:
         else:
             state.retrieved_chunks = []
 
+        state.label_corpus = self._label_coverage(state.database_conn, state.drug)
+
         return state
+
+    @staticmethod
+    def _label_coverage(conn: Any, drug: str) -> str:
+        """Report whether the corpus holds any label chunks for this drug.
+
+        An empty retrieval means one of two different things: the drug has no
+        ingested label at all (never covered), or its label was searched and
+        the term is absent. Callers need to tell them apart, so the workflow
+        records which case it is. Coverage is advisory: a failed probe leaves
+        the answer "unknown" rather than failing the investigation.
+        """
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT EXISTS (SELECT 1 FROM doc_chunks WHERE drug = %s);",
+                    (drug,),
+                )
+                row = cur.fetchone()
+            return "present" if row and row[0] else "absent"
+        except Exception:  # noqa: BLE001 - never fatal to the report
+            try:
+                conn.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            return "unknown"
 
 
     def _synthesize_node(self, state: InvestigationState) -> InvestigationState:
@@ -246,12 +328,12 @@ class InvestigationWorkflow:
             chi_str = f"{sig.get('chi_square', 0):.1f}" if sig.get("chi_square") is not None else "N/A"
             screened = "Yes (Elevated)" if sig.get("prr_screen") else "No"
             lines.extend([
-                f"- **Co-occurring Cases ($a$):** {sig.get('a', 0):,}",
+                f"- **Co-occurring cases (a):** {sig.get('a', 0):,}",
                 f"- **PRR [95% CI]:** {prr_str} [{sig.get('prr_lower', 0):.2f}–{sig.get('prr_upper', 0):.2f}]",
                 f"- **ROR [95% CI]:** {ror_str} [{sig.get('ror_lower', 0):.2f}–{sig.get('ror_upper', 0):.2f}]",
                 f"- **Chi-Square (Yates-corrected):** {chi_str}",
                 f"- **Statistical Screen Passed:** {screened}",
-                f"- **Total Reporting Background ($N$):** {sig.get('background_n', 0):,}",
+                f"- **Total reporting background (N):** {sig.get('background_n', 0):,}",
             ])
         else:
             lines.append("No disproportionality signal record found in database.")
@@ -344,12 +426,10 @@ class InvestigationWorkflow:
                 }),
                 "evidence_required": state.require_label_evidence,
                 "evidence_passed": v.evidence_passed if v else False,
+                "label_corpus": state.label_corpus,
             },
             "summary": state.draft_summary,
-            "citations": [
-                {"chunk_id": c.chunk_id, "quoted_span": c.quoted_span}
-                for c in state.citations
-            ],
+            "citations": _citation_payload(state.citations, state.retrieved_chunks),
             "verification": v.summary() if v else None,
             "scientific_disclaimer": SCIENTIFIC_DISCLAIMER,
             "trace": state.trace,

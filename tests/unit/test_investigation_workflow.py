@@ -480,3 +480,109 @@ def test_investigation_workflow_handles_malformed_chunks_safely(monkeypatch):
     assert None not in report["evidence"]["sections_searched"]
 
 
+
+
+class _CoverageCursor(MockWorkflowCursor):
+    """Cursor whose label-coverage probe answers independently of the row."""
+
+    def __init__(self, signal_dict: dict | None, chunks: list[dict], has_label: bool):
+        super().__init__(signal_dict, chunks)
+        self.has_label = has_label
+
+    def fetchone(self):
+        if "doc_chunks" in self._last_query:
+            return (self.has_label,)
+        return self.signal_dict
+
+
+class _CoverageConnection(MockWorkflowConnection):
+    def __init__(self, signal_dict: dict | None, chunks: list[dict], has_label: bool):
+        super().__init__(signal_dict, chunks)
+        self._cur = _CoverageCursor(signal_dict, chunks, has_label)
+
+
+def _uncovered_signal() -> dict:
+    return {
+        "signal_id": 3,
+        "drug": "DUPIXENT",
+        "event": "PRURITUS",
+        "period": "all",
+        "a": 30672,
+        "b": 100,
+        "c": 100,
+        "d": 2800000,
+        "case_count": 30672,
+        "prr": 8.98,
+        "prr_lower": 8.9,
+        "prr_upper": 9.1,
+        "ror": 10.33,
+        "ror_lower": 10.2,
+        "ror_upper": 10.5,
+        "chi_square": 129225.8,
+        "prr_screen": True,
+        "background_n": 2831775,
+        "primary_suspect_mode": False,
+    }
+
+
+def test_label_coverage_absent_when_the_drug_has_no_ingested_label():
+    """An empty retrieval for an uncovered drug must not read as a novel event."""
+    conn = _CoverageConnection(_uncovered_signal(), [], has_label=False)
+
+    report = InvestigationWorkflow(conn=conn).run(drug="DUPIXENT", event="PRURITUS")
+
+    assert report["evidence"]["label_corpus"] == "absent"
+    assert report["evidence"]["retrieved_chunks_count"] == 0
+
+
+def test_label_coverage_present_when_the_drug_has_a_label_but_the_term_is_absent():
+    conn = _CoverageConnection(_uncovered_signal(), [], has_label=True)
+
+    report = InvestigationWorkflow(conn=conn).run(drug="DUPIXENT", event="PRURITUS")
+
+    assert report["evidence"]["label_corpus"] == "present"
+
+
+def test_label_coverage_unknown_when_the_probe_fails():
+    class _BrokenCursor(MockWorkflowCursor):
+        def fetchone(self):
+            if "doc_chunks" in self._last_query:
+                raise RuntimeError("probe unavailable")
+            return self.signal_dict
+
+    class _BrokenConnection(MockWorkflowConnection):
+        def __init__(self, signal_dict, chunks):
+            super().__init__(signal_dict, chunks)
+            self._cur = _BrokenCursor(signal_dict, chunks)
+
+        def rollback(self):
+            return None
+
+    conn = _BrokenConnection(_uncovered_signal(), [])
+    report = InvestigationWorkflow(conn=conn).run(drug="DUPIXENT", event="PRURITUS")
+
+    assert report["evidence"]["label_corpus"] == "unknown"
+    assert report["metrics"]["prr"] == 8.98
+
+
+def test_extract_citation_snippet_does_not_stop_at_a_section_reference():
+    text = (
+        "Table 2 includes a list of drugs that may increase exposure to LIPITOR "
+        "and may increase the risk of myopathy and rhabdomyolysis when used "
+        "concomitantly [see Warnings and Precautions (5.1)]. Next sentence."
+    )
+    snippet = extract_citation_snippet(text, ["rhabdomyolysis"])
+    assert snippet is not None
+    assert snippet.endswith("(5.1)]."), snippet
+    assert snippet in text  # still verbatim
+
+
+def test_extract_citation_snippet_long_sentence_ends_on_a_word_boundary():
+    # longer than the 400-character sentence cap, so the fallback prefix is used
+    text = "Rhabdomyolysis " + ("and myopathy " * 60)
+    snippet = extract_citation_snippet(text, ["rhabdomyolysis"])
+    assert snippet is not None
+    assert len(snippet) <= 150
+    assert not snippet.endswith(" ")
+    assert snippet in text
+    assert text[len(snippet)] == " "  # cut on a boundary, not mid-word
