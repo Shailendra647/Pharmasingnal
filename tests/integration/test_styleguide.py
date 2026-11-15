@@ -41,7 +41,8 @@ def test_styleguide_is_excluded_from_indexing(client):
 def test_styleguide_loads_the_design_system(client):
     html = client.get("/styleguide").get_data(as_text=True)
     for asset in ("tokens.css", "base.css", "components.css"):
-        assert f'/static/css/{asset}"' in html
+        # the href carries the file's mtime so a cached sheet is never reused
+        assert re.search(rf'/static/css/{re.escape(asset)}\?v=\d+"', html), asset
         assert (CSS_DIR / asset).is_file()
     for script in ("ds-charts.js", "ds.js"):
         assert f'/static/js/{script}' in html

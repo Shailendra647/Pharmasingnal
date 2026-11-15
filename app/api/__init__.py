@@ -10,7 +10,7 @@ import hmac
 import io
 from functools import wraps
 from pathlib import Path
-from flask import Flask, Blueprint, current_app, jsonify, request, render_template, redirect, abort
+from flask import Flask, Blueprint, current_app, jsonify, request, render_template, redirect, abort, url_for
 
 from app.config import settings
 from app.services.system_service import SystemService
@@ -397,6 +397,19 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
             return str(val)
 
     app.jinja_env.filters["number2"] = _number_2dp
+
+    # Cache busting: stylesheet URLs carry their file's mtime, so a browser can
+    # never render a page against a sheet it cached before the last edit.
+    _static_dir = Path(app.static_folder)
+
+    def _asset_url(filename: str) -> str:
+        try:
+            stamp = int((_static_dir / filename).stat().st_mtime)
+        except OSError:
+            stamp = 0
+        return url_for("static", filename=filename, v=stamp)
+
+    app.jinja_env.globals["asset_url"] = _asset_url
 
 
     app.register_blueprint(api_bp)

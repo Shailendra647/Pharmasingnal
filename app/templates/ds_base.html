@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}PharmaSignal{% endblock %}</title>
   <meta name="description" content="{% block meta_description %}Disproportionality screening of the public FAERS corpus: what is being reported about a drug, and what should make you doubt it.{% endblock %}">
-  <link rel="stylesheet" href="/static/css/tokens.css">
-  <link rel="stylesheet" href="/static/css/base.css">
-  <link rel="stylesheet" href="/static/css/components.css">
-  <link rel="stylesheet" href="/static/css/pages.css">
+  <link rel="stylesheet" href="{{ asset_url('css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/base.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/components.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/pages.css') }}">
   {% block head_extra %}{% endblock %}
 </head>
 <body class="ds-page">
