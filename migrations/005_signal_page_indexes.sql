@@ -1,0 +1,28 @@
+-- Indexes for the signal page's per-quarter reads.
+--
+-- Two were discussed; only one of them is missing.
+--
+-- 1. Per-quarter current-case population.
+--    `SELECT source_quarter, count(*) FROM cases WHERE is_current GROUP BY 1`
+--    feeds the quarter list in corpus_facts (on every page) and the `p` CTE of
+--    the live per-quarter fallback. Without this index the planner can only
+--    choose between two non-covering indexes (idx_cases_source_quarter,
+--    idx_cases_current) or a parallel sequential scan of all 3.24 M case rows
+--    including stale versions — measured 1.4 s with 82k buffers read. A
+--    partial index over the current versions only is roughly 2.83 M entries and
+--    serves the same query as an index-only scan.
+--
+-- 2. Event-term -> primaryid lookups. ALREADY PRESENT, no migration needed:
+--    idx_case_events_event_current (event_term, primaryid), created with the
+--    analytics indexes. It is used as an Index Only Scan for
+--    `WHERE ce.event_term = ?` (89500 rows for PRURITUS in 59 ms), so a
+--    duplicate index here would cost ~120 MB of disk and write amplification
+--    on every ingest for no plan change. The remaining cost of the event join
+--    is the lookup back into cases for source_quarter, not the event scan.
+--
+-- Built without CONCURRENTLY, which migrate.py cannot run inside its
+-- per-file transaction. That takes a write lock for the duration of the build:
+-- fine in an ingest window on this corpus, but a live database should build it
+-- by hand with `CREATE INDEX CONCURRENTLY` and record it here afterwards.
+CREATE INDEX IF NOT EXISTS idx_cases_quarter_current
+    ON cases (source_quarter) WHERE is_current;
