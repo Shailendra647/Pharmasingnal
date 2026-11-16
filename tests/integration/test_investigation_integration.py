@@ -13,6 +13,7 @@ from app.rag.spl_parser import DocChunk
 from app.repositories import doc_repository
 from app.tools.label_tool import search_labels
 from app.tools.signal_tool import get_signal_scores
+from tests.conftest import require_database
 
 
 @pytest.fixture
@@ -21,7 +22,7 @@ def test_db_setup():
     try:
         conn = psycopg2.connect(test_url)
     except psycopg2.OperationalError:
-        pytest.skip("Test database not reachable; skipping investigation integration tests")
+        require_database("Test database not reachable; skipping investigation integration tests")
 
     # Clean and insert test data
     with conn.cursor() as cur:
@@ -39,8 +40,8 @@ def test_db_setup():
                 drug_case_count, event_case_count, primary_suspect_mode
             ) VALUES (
                 'ATORVASTATIN', 'RHABDOMYOLYSIS', 'all', 909, 65298, 4134, 2761434, 909,
-                9.18, 8.55, 9.86, 9.30, 8.65, 10.00,
-                5437.8, TRUE, TRUE, 2831775,
+                9.184887535405679, 8.55, 9.86, 9.298827667870437, 8.65, 10.00,
+                5437.783746056839, TRUE, TRUE, 2831775,
                 66207, 5043, FALSE
             );
             """
@@ -102,7 +103,7 @@ def test_tool_get_signal_scores_live_db(test_db_setup):
     assert res["drug"] == "ATORVASTATIN"
     assert res["event"] == "RHABDOMYOLYSIS"
     assert res["a"] == 909
-    assert res["prr"] == 9.18
+    assert res["prr"] == pytest.approx(9.1849, abs=1e-4)
     assert res["prr_screen"] is True
     assert len(res["quarterly_history"]) == 2
 
@@ -124,7 +125,7 @@ def test_investigation_workflow_end_to_end_on_test_db(test_db_setup):
     assert report["drug"] == "ATORVASTATIN"
     assert report["event"] == "RHABDOMYOLYSIS"
     assert report["metrics"]["case_count"] == 909
-    assert report["metrics"]["prr"] == 9.18
+    assert report["metrics"]["prr"] == pytest.approx(9.1849, abs=1e-4)
     assert report["metrics"]["screened"] is True
 
     # Verification passed
@@ -134,4 +135,6 @@ def test_investigation_workflow_end_to_end_on_test_db(test_db_setup):
     assert v["claims"]["failed"] == 0
     assert v["citations"]["passed"] is True
     assert v["causal_guard"]["passed"] is True
+    # The stored row must be what its own 2x2 cells produce.
+    assert v["arithmetic"] == {"passed": True, "reason": None}
     assert len(report["citations"]) > 0

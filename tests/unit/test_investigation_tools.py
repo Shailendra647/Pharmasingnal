@@ -76,13 +76,13 @@ def test_get_signal_scores_structure():
         "c": 4134,
         "d": 2761434,
         "case_count": 909,
-        "prr": 9.18,
-        "prr_lower": 8.55,
-        "prr_upper": 9.86,
-        "ror": 9.30,
-        "ror_lower": 8.65,
-        "ror_upper": 10.00,
-        "chi_square": 5437.8,
+        "prr": 9.184887535405679,
+        "prr_lower": 8.552077535813135,
+        "prr_upper": 9.864522238575493,
+        "ror": 9.298827667870437,
+        "ror_lower": 8.650957697351167,
+        "ror_upper": 9.995216601651906,
+        "chi_square": 5437.783746056839,
         "prr_screen": True,
         "ror_screen": True,
         "insufficient": False,
@@ -112,7 +112,7 @@ def test_get_signal_scores_structure():
     assert res["drug"] == "ATORVASTATIN"
     assert res["event"] == "RHABDOMYOLYSIS"
     assert res["a"] == 909
-    assert res["prr"] == 9.18
+    assert res["prr"] == pytest.approx(9.1849, abs=1e-4)
     assert res["sensitivity_counterpart"]["a"] == 350
     assert len(res["quarterly_history"]) == 2
 

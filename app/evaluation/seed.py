@@ -12,30 +12,32 @@ from __future__ import annotations
 
 from app.rag.spl_parser import DocChunk
 from app.repositories import doc_repository
+from app.statistics.disproportionality import Table2x2, compute
 
 # DailyMed SPL set_id under which the seeded label chunks are filed.
 EVALUATION_SET_ID = "test-eval-setid"
 
-# Every seeded pair screens positive; case_count and the confidence limits
-# are the values the evaluation's numeric claims are checked against.
+# Every seeded pair screens positive. The statistics are computed from the
+# 2x2 counts rather than typed in, so every seeded row is a row the method
+# could have produced; the report's arithmetic gate checks exactly that.
 SEED_SIGNALS_SQL = """
     INSERT INTO signal_scores (
         drug, event, period, a, b, c, d, case_count,
         prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
         chi_square, prr_screen, ror_screen, background_n,
         drug_case_count, event_case_count, primary_suspect_mode
-    ) VALUES (%s, %s, 'all', 909, 65298, 4134, 2761434, %s,
+    ) VALUES (%s, %s, 'all', %s, %s, %s, %s, %s,
               %s, %s, %s, %s, %s, %s,
-              5437.8, TRUE, TRUE, 2831775,
-              66207, 5043, FALSE)
+              %s, TRUE, TRUE, 2831775,
+              %s, %s, FALSE)
 """
 
-# (drug, event, case_count, prr, prr_lower, prr_upper, ror, ror_lower, ror_upper)
-EVALUATION_SIGNALS: list[tuple] = [
-    ("ATORVASTATIN", "RHABDOMYOLYSIS", 909, 9.18, 8.55, 9.86, 9.30, 8.65, 10.00),
-    # Missing-evidence scenario: a real, screened signal whose drug has no
-    # label text at all — numeric claims pass, the evidence gate must not.
-    ("PREDNISONE", "FATIGUE", 9356, 2.58, 2.40, 2.77, 2.60, 2.42, 2.79),
+# (drug, event, (a, b, c, d)) — a+b+c+d = background_n.
+EVALUATION_SIGNALS: list[tuple[str, str, tuple[int, int, int, int]]] = [
+    ("ATORVASTATIN", "RHABDOMYOLYSIS", (909, 65298, 4134, 2761434)),
+    # Missing-evidence scenario: a real but weaker signal (PRR ≈ 2.4) whose drug
+    # has no label text at all — numeric claims pass, the evidence gate must not.
+    ("PREDNISONE", "FATIGUE", (9356, 200000, 48700, 2573719)),
 ]
 
 # Label chunks for the positive control. PREDNISONE is deliberately absent:
@@ -100,8 +102,14 @@ def seed_evaluation_data(conn, *, reset: bool = True) -> None:
         cleanup(conn)
 
     with conn.cursor() as cur:
-        for params in EVALUATION_SIGNALS:
-            cur.execute(SEED_SIGNALS_SQL, params)
+        for drug, event, (a, b, c, d) in EVALUATION_SIGNALS:
+            stat = compute(Table2x2(a, b, c, d))
+            cur.execute(SEED_SIGNALS_SQL, (
+                drug, event, a, b, c, d, a,
+                stat.prr, stat.prr_lower, stat.prr_upper,
+                stat.ror, stat.ror_lower, stat.ror_upper, stat.chi_square,
+                a + b, a + c,
+            ))
     conn.commit()
 
     # Commits internally (transaction()); chunks for the positive control only.

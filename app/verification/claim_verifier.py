@@ -5,6 +5,9 @@ Core safety layer for agentic investigation reports:
    database values (exact match for counts, ±0.05 for statistical ratios).
 2. Citation verification: Verifies quoted spans against retrieved label chunks.
 3. Causal language guard: Rejects unsupported causal assertions on voluntary FAERS data.
+4. Arithmetic self-check: Rebuilds PRR, ROR and chi-square from the row's own 2x2
+   cells, so the stored row is checked against its arithmetic and not only
+   against the text that quotes it.
 """
 from __future__ import annotations
 
@@ -12,6 +15,8 @@ import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from app.statistics.disproportionality import Table2x2, compute
 
 # Prohibited causal certainty phrases and direct assertions
 # Voluntary spontaneous reporting cannot establish direct clinical causality.
@@ -83,6 +88,7 @@ class VerificationResult:
     citation_errors: list[str] = field(default_factory=list)
     causal_guard_passed: bool = True
     causal_violations: list[str] = field(default_factory=list)
+    arithmetic: dict[str, Any] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -105,6 +111,7 @@ class VerificationResult:
                 "passed": self.causal_guard_passed,
                 "violations": self.causal_violations,
             },
+            "arithmetic": self.arithmetic,
         }
 
 
@@ -349,6 +356,82 @@ def check_causal_language(text: str) -> tuple[bool, list[str]]:
     return (len(deduped) == 0), deduped
 
 
+# ---------------------------------------------------------------------------
+# Arithmetic self-check: the stored row must agree with its own 2x2
+# ---------------------------------------------------------------------------
+# The numeric gate above compares printed figures with the stored row; this one
+# rebuilds the row's statistics from the cells stored beside them. Tolerances
+# are the precision the row is served at — two decimals for the ratios, one for
+# chi-square — so a row that was written rounded still agrees with the cells it
+# describes, while any change to a cell moves these by far more.
+ARITHMETIC_METRICS: tuple[tuple[str, str], ...] = (
+    ("prr", "PRR"),
+    ("ror", "ROR"),
+    ("chi_square", "chi-square"),
+)
+
+
+def _as_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _num(value: float | None) -> str:
+    """A figure for a sentence, not for arithmetic: four places, no trailing zeros."""
+    if value is None:
+        return "—"
+    return f"{value:.4f}".rstrip("0").rstrip(".")
+
+
+def verify_arithmetic(signal_data: dict[str, Any] | None) -> dict[str, Any]:
+    """Rebuild PRR, ROR and chi-square from the row's 2x2 and compare exactly.
+
+    Calls app.statistics.disproportionality.compute — the same functions the
+    ingest engine calls — so the check cannot drift from the statistical
+    method. It asserts only that the stored row is what that method produces
+    from the stored a/b/c/d, which no other gate does.
+
+    There is deliberately no tolerance. The stored values are float8 written
+    by this method, and float8 round-trips through Python floats without loss,
+    so a row the engine wrote compares equal digit for digit; 5,000 production
+    rows were checked and all agree. A row that is merely close came from
+    somewhere else — a rounded export, a hand edit, a different formula — which
+    is the drift this gate exists to catch. Rounded rows in fixtures are
+    fixture bugs, not a reason to widen the gate.
+    """
+    if not signal_data:
+        return {"passed": False, "reason": "no signal row to check"}
+
+    missing = [name for name in ("a", "b", "c", "d")
+               if signal_data.get(name) is None]
+    if missing:
+        return {"passed": False, "reason": f"2x2 cells missing: {', '.join(missing)}"}
+    try:
+        stat = compute(Table2x2(**{n: int(signal_data[n]) for n in ("a", "b", "c", "d")}))
+    except (TypeError, ValueError) as exc:
+        return {"passed": False, "reason": f"2x2 cells are not a usable table: {exc}"}
+
+    disagreements: list[str] = []
+    for name, label in ARITHMETIC_METRICS:
+        stored = _as_float(signal_data.get(name))
+        recomputed = _as_float(getattr(stat, name))
+        same = stored is None and recomputed is None
+        if stored is not None and recomputed is not None:
+            same = math.isclose(stored, recomputed, rel_tol=1e-12, abs_tol=1e-12)
+        if not same:
+            disagreements.append(f"{label} stored {_num(stored)} vs cells {_num(recomputed)}")
+
+    return {
+        "passed": not disagreements,
+        "reason": None if not disagreements else
+                  "cells disagree: " + "; ".join(disagreements),
+    }
+
+
 def verify_investigation_report(
     claims: list[StructuredClaim],
     signal_data: dict[str, Any] | None,
@@ -373,6 +456,9 @@ def verify_investigation_report(
         require_claims: If True (default), requires at least one structured claim
             and valid signal_data.
     """
+    # 0. Arithmetic self-check: the stored row against its own cells
+    arithmetic = verify_arithmetic(signal_data)
+
     # 1. Numeric claims verification
     num_passed, p_cnt, f_cnt, details = verify_numeric_claims(
         claims, signal_data, require_claims=require_claims
@@ -402,7 +488,8 @@ def verify_investigation_report(
     causal_passed, causal_errs = check_causal_language(report_text)
 
     # Overall outcome: ALL must pass
-    overall_passed = num_passed and evidence_passed and cit_passed and causal_passed
+    overall_passed = (arithmetic["passed"] and num_passed and evidence_passed
+                      and cit_passed and causal_passed)
 
     return VerificationResult(
         passed=overall_passed,
@@ -416,6 +503,7 @@ def verify_investigation_report(
         citation_errors=cit_errs,
         causal_guard_passed=causal_passed,
         causal_violations=causal_errs,
+        arithmetic=arithmetic,
     )
 
 

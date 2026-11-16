@@ -20,13 +20,15 @@ SIGNAL_ATORVATIN = {
     "c": 4134,
     "d": 2761434,
     "case_count": 909,
-    "prr": 9.18,
-    "prr_lower": 8.55,
-    "prr_upper": 9.86,
-    "ror": 9.30,
-    "ror_lower": 8.65,
-    "ror_upper": 10.00,
-    "chi_square": 5437.8,
+    # Exactly what the statistics module produces for a=909 b=65298 c=4134
+    # d=2761434: the arithmetic gate compares the row to its own cells.
+    "prr": 9.184887535405679,
+    "prr_lower": 8.552077535813135,
+    "prr_upper": 9.864522238575493,
+    "ror": 9.298827667870437,
+    "ror_lower": 8.650957697351167,
+    "ror_upper": 9.995216601651906,
+    "chi_square": 5437.783746056839,
     "prr_screen": True,
     "ror_screen": True,
     "background_n": 2831775,
@@ -38,10 +40,20 @@ SIGNAL_PREDNISONE = {
     "signal_id": 2,
     "drug": "PREDNISONE",
     "event": "FATIGUE",
+    # Its own 2x2 (a+b+c+d = background_n), with the statistics that follow
+    # from it — a weaker signal than ATORVASTATIN's.
     "a": 9356,
+    "b": 200000,
+    "c": 48700,
+    "d": 2573719,
     "case_count": 9356,
-    "prr": 2.58,
-    "ror": 2.60,
+    "prr": 2.4064559853110503,
+    "prr_lower": 2.354865509913228,
+    "prr_upper": 2.459176706636111,
+    "ror": 2.4722499963039013,
+    "ror_lower": 2.417035464239774,
+    "ror_upper": 2.528725843973929,
+    "chi_square": 6585.017702740454,
 }
 
 ATORVASTATIN_CHUNKS = [

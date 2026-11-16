@@ -19,13 +19,15 @@ SAMPLE_SIGNAL_DATA = {
     "b": 65298,
     "c": 4134,
     "d": 2761434,
-    "prr": 9.18,
+    # Full precision, straight from the statistics module: the arithmetic gate
+    # compares the stored row with what its cells produce, exactly.
+    "prr": 9.184887535405679,
     "prr_lower": 8.55,
     "prr_upper": 9.86,
-    "ror": 9.30,
+    "ror": 9.298827667870437,
     "ror_lower": 8.65,
     "ror_upper": 10.00,
-    "chi_square": 5437.8,
+    "chi_square": 5437.783746056839,
     "background_n": 2831775,
 }
 
