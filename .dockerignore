@@ -1,0 +1,32 @@
+# Build context exclusions. The image only needs the application package, the
+# migrations, the scripts it may be asked to run, and the two server files.
+.git
+.github
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Local data: the corpus lives in PostgreSQL, the reference files are mounted,
+# and raw downloads / generated reports are not part of a server image.
+data/raw
+data/processed
+data/samples
+data/reference
+backup
+
+# Working material
+tests
+docs
+screenshots
+.cloud-attachments
+*.log
+.DS_Store
+
+# Secrets must never enter an image layer; configuration arrives as env vars.
+.env
+.env.*
+!.env.example

@@ -19,6 +19,7 @@ from app.services.refresh_service import RefreshService
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 pages_bp = Blueprint("pages", __name__)
+probe_bp = Blueprint("probe", __name__)
 
 
 def _system_service() -> SystemService:
@@ -65,6 +66,38 @@ def _require_admin(view):
 # ============================================================================
 # API Endpoints (spec §47)
 # ============================================================================
+
+# ============================================================================
+# Orchestrator probes (gunicorn / Docker HEALTHCHECK / load balancer)
+# ============================================================================
+
+@probe_bp.get("/healthz")
+def healthz():
+    """Liveness: this worker is up and can answer. No database involved.
+
+    Kept separate from readiness on purpose: a database blip must not restart
+    a healthy process, and a wedged process must not keep receiving traffic
+    just because the database answers.
+    """
+    return jsonify({"status": "ok", "service": "pharmasignal-api"}), 200
+
+
+@probe_bp.get("/readyz")
+def readyz():
+    """Readiness: can this worker serve a page?
+
+    Every page reads the corpus, so an unreachable database means 503 and the
+    load balancer stops sending work here until it is back. The probe is one
+    `SELECT 1` on a fresh connection — it never runs a page query.
+    """
+    from app.repositories.system_repository import check_database
+
+    ok, error = check_database(current_app.config["DATABASE_URL"])
+    if ok:
+        return jsonify({"status": "ready", "database": "ok"}), 200
+    return jsonify({"status": "not ready", "database": "unavailable",
+                    "error": error}), 503
+
 
 @api_bp.get("/health")
 def health():
@@ -511,6 +544,7 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
 
     app.register_blueprint(api_bp)
     app.register_blueprint(pages_bp)
+    app.register_blueprint(probe_bp)
     app.register_error_handler(404, _handle_404)
     app.register_error_handler(500, _handle_500)
     app.register_error_handler(Exception, _handle_500)
