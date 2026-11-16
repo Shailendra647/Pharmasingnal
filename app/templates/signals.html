@@ -13,7 +13,7 @@
 
 {% block content %}
 <header class="ds-page-header">
-  <p class="ds-eyebrow">Screened pairs &middot; {{ corpus.quarter_first }}–{{ corpus.quarter_last }}</p>
+  <p class="ds-eyebrow">Screened pairs &middot; {% if corpus.quarter_first %}{{ corpus.quarter_first }}–{{ corpus.quarter_last }}{% else %}no quarters loaded{% endif %}</p>
   <h1 class="ds-page-header__title">Signals</h1>
   <p class="ds-page-header__standfirst">
     {{ signals.total|number_format }} pairs match this filter out of

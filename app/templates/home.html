@@ -6,7 +6,7 @@
 {% block content %}
 <section class="ds-hero" aria-labelledby="home-title">
   <p class="ds-eyebrow">
-    FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }} &middot;
+    {% if corpus.quarter_first %}FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }} &middot;{% else %}No corpus loaded &middot;{% endif %}
     {{ corpus.cases_current|number_format }} reports &middot;
     {{ corpus.screened_pairs|number_format }} screened pairs
   </p>

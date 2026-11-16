@@ -9,7 +9,7 @@
     <h1 class="page-title">Pharmacovigilance Intelligence Dashboard</h1>
     <p class="page-description">
       Full-background disproportionality surveillance across {{ stats.cases_count|number_format }} deduplicated FAERS reports.
-      Quarters monitored: <strong>{{ stats.quarters|join(', ') }}</strong>.
+      Quarters monitored: <strong>{% if stats.quarters %}{{ stats.quarters|join(', ') }}{% else %}none loaded yet{% endif %}</strong>.
     </p>
   </div>
   <div style="display:flex; gap:0.75rem;">
