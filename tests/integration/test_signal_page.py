@@ -260,6 +260,48 @@ def test_stored_margins_equal_the_live_counts(test_db_url, pair):
     assert all(r["population_cases"] >= 1 for r in seeded)
 
 
+def test_stored_corpus_facts_equal_the_live_counts(test_db_url, pair):
+    """The footer's quarter list and N must be the same either way."""
+    from app.repositories import signal_repository as repo
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        stored = repo._corpus_facts_stored(conn)
+        live = repo._corpus_facts_live(conn)
+    finally:
+        conn.close()
+    assert stored is not None
+    assert stored == live
+    assert stored["quarters"] == sorted(stored["quarters"])
+
+
+def test_corpus_facts_fall_back_to_counting_when_margins_are_absent(test_db_url, pair):
+    from app.repositories import signal_repository as repo
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM quarter_population")
+        assert repo._corpus_facts_stored(conn) is None
+        assert repo.corpus_facts(conn) == repo._corpus_facts_live(conn)
+        conn.rollback()
+    finally:
+        conn.close()
+
+
+def test_page_does_not_scan_the_case_tables_for_corpus_facts(
+        test_db_url, pair, monkeypatch):
+    """Regression: the footer reads the margins, it does not count cases."""
+    from app.repositories import signal_repository as repo
+
+    def live_scan(*args, **kwargs):
+        raise AssertionError("signal page counted corpus facts from the case tables")
+
+    monkeypatch.setattr(repo, "_corpus_facts_live", live_scan)
+    html = _page(create_app(database_url=test_db_url).test_client(), test_db_url)
+    assert "ZZSDTRUG" in html
+
+
 def test_page_reads_stored_margins_without_counting_the_corpus(
         test_db_url, pair, monkeypatch):
     """Regression: rendering the page must not run the live aggregates."""

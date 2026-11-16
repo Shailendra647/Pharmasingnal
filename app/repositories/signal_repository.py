@@ -612,8 +612,8 @@ def admin_terms() -> list[str]:
     return sorted(NON_ADVERSE_EVENT_TERMS)
 
 
-def corpus_facts(conn) -> dict[str, Any]:
-    """Live corpus facts for the footer colophon. Never a stored snapshot."""
+def _corpus_facts_live(conn) -> dict[str, Any]:
+    """Corpus facts counted from the case and pair tables on every render."""
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """
@@ -647,6 +647,71 @@ def corpus_facts(conn) -> dict[str, Any]:
             """
         )
         return dict(cur.fetchone())
+
+
+def _corpus_facts_stored(conn) -> dict[str, Any] | None:
+    """The same facts, with the case-side ones read from the quarter margins.
+
+    quarter_population is rebuilt from `SELECT source_quarter, COUNT(*) FROM
+    cases WHERE is_current GROUP BY 1` at ingest (refresh_quarter_margins), so
+    its rows *are* the quarter list and its sum *is* the current-case count.
+    Every current case has a source_quarter — the column is NOT NULL — so no
+    quarter can be missing from the table while current cases still exist in
+    it, which is what makes the sum exact rather than approximate.
+
+    Returns None when the margins have never been built, so the caller can fall
+    back to counting live instead of serving an empty quarter list.
+    """
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            WITH pair_counts AS (
+                SELECT
+                    COUNT(*) AS pairs,
+                    COUNT(*) FILTER (WHERE prr_screen) AS screened_pairs,
+                    COUNT(*) FILTER (WHERE prr_screen OR ror_screen) AS screened_pairs_either
+                FROM signal_scores
+                WHERE period = 'all' AND NOT primary_suspect_mode
+            ),
+            pop AS (
+                -- One row, or a row of NULLs when the margins are absent.
+                SELECT SUM(n) AS cases_current,
+                       array_agg(quarter ORDER BY quarter) AS quarters
+                FROM quarter_population
+            )
+            SELECT
+                pop.cases_current,
+                pop.quarters,
+                (SELECT MAX(finished_at) FROM ingest_runs
+                  WHERE status = 'succeeded') AS refreshed_at,
+                pair_counts.pairs,
+                pair_counts.screened_pairs,
+                pair_counts.screened_pairs_either
+            FROM pop
+            CROSS JOIN pair_counts
+            """
+        )
+        facts = dict(cur.fetchone())
+    if facts.get("quarters") is None:
+        # Aggregate over an empty table: one row of NULLs, not zero quarters.
+        return None
+    return facts
+
+
+def corpus_facts(conn) -> dict[str, Any]:
+    """Corpus facts for the footer colophon and page headers.
+
+    The case-side facts (loaded quarters, current cases) are read from the
+    per-quarter margins stored at ingest, which makes them two index lookups
+    instead of a scan of 2.83 M current case rows on every page. The margins
+    are rebuilt whenever ingestion changes the corpus, so these stay live facts
+    about the loaded data rather than a hand-maintained snapshot; when they are
+    absent the counts are taken live.
+    """
+    stored = _corpus_facts_stored(conn)
+    if stored is not None:
+        return stored
+    return _corpus_facts_live(conn)
 
 
 def list_drug_reactions(
