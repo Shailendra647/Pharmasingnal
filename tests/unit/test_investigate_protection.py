@@ -1,0 +1,213 @@
+"""/api/investigate is expensive, so it is gated.
+
+Three layers, each tested on its own and then through the route:
+  * a page token (HMAC over drug + event + expiry) or the admin key,
+  * a per-client token bucket,
+  * a global in-flight cap.
+
+The route tests stub the workflow itself: what is under test is whether a
+request reaches it at all, not what it computes.
+"""
+from __future__ import annotations
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.api import create_app, protection
+from app.api.protection import (
+    ConcurrencyGuard,
+    RateLimiter,
+    mint_pair_token,
+    verify_pair_token,
+)
+from app.config import settings
+
+DRUG, EVENT = "ATORVASTATIN", "RHABDOMYOLYSIS"
+FAKE_REPORT = {"drug": DRUG, "event": EVENT, "status": "VERIFIED"}
+
+
+def _clear_settings_cache() -> None:
+    for fn in (settings.investigation_token_secret,
+               settings.investigate_rate_per_minute,
+               settings.investigate_burst,
+               settings.investigate_max_concurrent,
+               settings.investigate_token_ttl_seconds,
+               settings.admin_api_key):
+        fn.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def clean_limits(monkeypatch):
+    monkeypatch.setenv("INVESTIGATION_TOKEN_SECRET", "test-investigation-secret")
+    monkeypatch.setenv("INVESTIGATE_RATE_PER_MINUTE", "600")
+    monkeypatch.setenv("INVESTIGATE_BURST", "100")
+    monkeypatch.setenv("INVESTIGATE_MAX_CONCURRENT", "4")
+    _clear_settings_cache()
+    protection.reset()
+    yield
+    protection.reset()
+
+
+@pytest.fixture()
+def client():
+    app = create_app(database_url=settings.test_database_url())
+    app.config["TESTING"] = True
+    return app.test_client()
+
+
+def _call(client, headers=None, **kwargs):
+    """Hit the route with the workflow stubbed out."""
+    conn = MagicMock()
+    with patch("app.repositories.pool.get_pooled_connection", return_value=conn), \
+         patch("app.agents.investigation.InvestigationWorkflow.run",
+               return_value=FAKE_REPORT):
+        return client.get(f"/api/investigate?drug={DRUG}&event={EVENT}",
+                          headers=headers or {}, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# tokens
+# ---------------------------------------------------------------------------
+def test_token_authorises_its_own_pair_only():
+    token = mint_pair_token(DRUG, EVENT, ttl_seconds=60)
+    assert verify_pair_token(token, DRUG, EVENT)
+    assert not verify_pair_token(token, DRUG, "PRURITUS")
+    assert not verify_pair_token(token, "DUPIXENT", EVENT)
+
+
+def test_token_case_folds_like_the_workflow():
+    token = mint_pair_token("atorvastatin", "rhabdomyolysis", ttl_seconds=60)
+    assert verify_pair_token(token, DRUG, EVENT)
+
+
+def test_expired_token_is_refused():
+    token = mint_pair_token(DRUG, EVENT, ttl_seconds=60, now=1_000_000)
+    assert not verify_pair_token(token, DRUG, EVENT, now=1_000_061)
+
+
+def test_tampered_token_is_refused():
+    token = mint_pair_token(DRUG, EVENT, ttl_seconds=60)
+    expires, _, signature = token.partition(".")
+    flipped = ("0" if signature[0] != "0" else "1") + signature[1:]
+    assert not verify_pair_token(f"{expires}.{flipped}", DRUG, EVENT)
+    assert not verify_pair_token(f"{int(expires) + 600}.{signature}", DRUG, EVENT)
+    assert not verify_pair_token("not-a-token", DRUG, EVENT)
+
+
+def test_no_secret_disables_the_endpoint(client, monkeypatch):
+    monkeypatch.delenv("INVESTIGATION_TOKEN_SECRET", raising=False)
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    _clear_settings_cache()
+    protection.reset()
+    res = _call(client, headers={"X-Investigation-Token": "whatever"})
+    assert res.status_code == 503
+    assert "INVESTIGATION_TOKEN_SECRET" in res.get_json()["message"]
+
+
+# ---------------------------------------------------------------------------
+# the route
+# ---------------------------------------------------------------------------
+def test_request_without_a_token_is_unauthorised(client):
+    res = _call(client)
+    assert res.status_code == 401
+    assert "Unauthorized" in res.get_json()["message"]
+
+
+def test_token_for_another_pair_is_unauthorised(client):
+    res = _call(client, headers={
+        "X-Investigation-Token": mint_pair_token(DRUG, "PRURITUS")})
+    assert res.status_code == 401
+
+
+def test_valid_token_reaches_the_workflow(client):
+    res = _call(client, headers={
+        "X-Investigation-Token": mint_pair_token(DRUG, EVENT)})
+    assert res.status_code == 200
+    assert res.get_json()["status"] == "VERIFIED"
+
+
+def test_token_may_travel_in_the_query_string(client):
+    token = mint_pair_token(DRUG, EVENT)
+    with patch("app.repositories.pool.get_pooled_connection"), \
+         patch("app.agents.investigation.InvestigationWorkflow.run",
+               return_value=FAKE_REPORT):
+        res = client.get(
+            f"/api/investigate?drug={DRUG}&event={EVENT}&token={token}")
+    assert res.status_code == 200
+
+
+def test_admin_key_bypasses_the_page_token(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_API_KEY", "operator-secret")
+    _clear_settings_cache()
+    res = _call(client, headers={"X-Admin-Key": "operator-secret"})
+    assert res.status_code == 200
+
+
+def test_wrong_admin_key_does_not_bypass(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_API_KEY", "operator-secret")
+    _clear_settings_cache()
+    res = _call(client, headers={"X-Admin-Key": "guess"})
+    assert res.status_code == 401
+
+
+def test_rate_limit_returns_429_and_retry_after(client):
+    protection._limiter = RateLimiter(per_minute=1, burst=1)
+    token = {"X-Investigation-Token": mint_pair_token(DRUG, EVENT)}
+    assert _call(client, headers=token).status_code == 200
+    res = _call(client, headers=token)
+    assert res.status_code == 429
+    assert int(res.headers["Retry-After"]) >= 1
+    assert "Too many investigations" in res.get_json()["message"]
+
+
+def test_saturated_service_returns_503_instead_of_queueing(client, monkeypatch):
+    guard = ConcurrencyGuard(limit=1)
+    monkeypatch.setattr(protection, "_guard", guard)
+    assert guard.try_acquire()          # someone else holds the only slot
+    try:
+        res = _call(client, headers={
+            "X-Investigation-Token": mint_pair_token(DRUG, EVENT)})
+    finally:
+        guard.release()
+    assert res.status_code == 503
+    assert res.headers["Retry-After"] == "5"
+
+
+def test_the_slot_is_released_even_when_the_workflow_fails(client, monkeypatch):
+    guard = ConcurrencyGuard(limit=1)
+    monkeypatch.setattr(protection, "_guard", guard)
+    with patch("app.repositories.pool.get_pooled_connection",
+               side_effect=RuntimeError("db down")):
+        res = client.get(
+            f"/api/investigate?drug={DRUG}&event={EVENT}",
+            headers={"X-Investigation-Token": mint_pair_token(DRUG, EVENT)})
+    assert res.status_code == 500
+    assert guard.try_acquire()          # released, not leaked
+    guard.release()
+
+
+# ---------------------------------------------------------------------------
+# the limiter itself
+# ---------------------------------------------------------------------------
+def test_bucket_refills_over_time():
+    clock = [0.0]
+    limiter = RateLimiter(per_minute=60, burst=2, clock=lambda: clock[0])
+    assert limiter.consume("a") is None
+    assert limiter.consume("a") is None
+    assert limiter.consume("a") is not None      # burst spent
+    clock[0] = 0.5                               # half a minute -> half a token
+    assert limiter.consume("a") is not None
+    clock[0] = 1.1                               # a full token has refilled
+    assert limiter.consume("a") is None
+    assert limiter.consume("b") is None          # other clients unaffected
+
+
+def test_tracked_clients_stay_bounded():
+    from app.api import protection as mod
+
+    clock = [0.0]
+    limiter = RateLimiter(per_minute=60, burst=1, clock=lambda: clock[0])
+    for i in range(mod._MAX_TRACKED_CLIENTS + 5):
+        limiter.consume(f"client-{i}")
+    assert len(limiter._clients) <= mod._MAX_TRACKED_CLIENTS

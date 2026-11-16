@@ -116,6 +116,96 @@ def get_signal_detail(signal_id: int):
     return jsonify(payload), status
 
 
+@api_bp.route("/investigate", methods=["GET", "POST"])
+def api_investigate():
+    """Execute the verified signal investigation workflow (spec §23–32).
+
+    Seconds of database work per call, so it is gated in three steps: a page
+    token (or the admin key), a per-client rate limit, and a global in-flight
+    cap. See app.api.protection for what each one is for.
+    """
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        drug = payload.get("drug")
+        event = payload.get("event")
+        mode = payload.get("mode", "all")
+        investigation_type = payload.get("investigation_type", "comprehensive")
+    else:
+        drug = request.args.get("drug")
+        event = request.args.get("event")
+        mode = request.args.get("mode", "all")
+        investigation_type = request.args.get("investigation_type", "comprehensive")
+
+    if not drug or not str(drug).strip():
+        return jsonify({"status": "error", "message": "Missing 'drug' parameter"}), 400
+    if not event or not str(event).strip():
+        return jsonify({"status": "error", "message": "Missing 'event' parameter"}), 400
+
+    from app.api import protection
+
+    # 1. Auth: page token bound to this pair, or the admin key.
+    supplied_key = ""
+    authorization = request.headers.get("Authorization", "")
+    if authorization.startswith("Bearer "):
+        supplied_key = authorization[len("Bearer "):].strip()
+    supplied_key = supplied_key or request.headers.get("X-Admin-Key", "").strip()
+    token = (request.headers.get("X-Investigation-Token", "").strip()
+             or request.args.get("token", "").strip())
+    if not protection.is_authorized(supplied_key, token, str(drug), str(event)):
+        if not settings.investigation_token_secret():
+            return jsonify({
+                "status": "error",
+                "message": "Investigation API disabled: set "
+                           "INVESTIGATION_TOKEN_SECRET (or ADMIN_API_KEY) to "
+                           "enable it (see .env.example)",
+            }), 503
+        return jsonify({
+            "status": "error",
+            "message": "Unauthorized: missing or expired investigation "
+                       "token (reload the signal page)",
+        }), 401
+
+    # 2. Rate limit: one client cannot loop the endpoint, token or not.
+    retry_after = protection.limiter().consume(protection.client_key(request))
+    if retry_after is not None:
+        return (jsonify({
+            "status": "error",
+            "message": "Too many investigations from this client; retry in "
+                       f"{retry_after:.0f}s",
+        }), 429, protection.retry_after_header(retry_after))
+
+    # 3. Concurrency: many clients cannot stack multi-second queries at once.
+    if not protection.guard().try_acquire():
+        return (jsonify({
+            "status": "error",
+            "message": "The investigation service is busy; retry in a few "
+                       "seconds",
+        }), 503, {"Retry-After": "5"})
+
+    from app.agents.investigation import InvestigationWorkflow
+    from app.repositories import loader
+
+    try:
+        conn = loader.connect(current_app.config["DATABASE_URL"])
+        try:
+            workflow = InvestigationWorkflow(conn=conn)
+            report = workflow.run(
+                drug=str(drug).strip().upper(),
+                event=str(event).strip().upper(),
+                mode=str(mode),
+                investigation_type=str(investigation_type),
+            )
+            if not report:
+                return jsonify({"status": "error", "message": "Investigation produced no report"}), 500
+            return jsonify(report), 200
+        except Exception as exc:
+            return jsonify({"status": "error", "message": f"Investigation failed: {exc}"}), 500
+        finally:
+            conn.close()
+    finally:
+        protection.guard().release()
+
+
 @api_bp.get("/drugs/<drug>")
 def get_drug_profile(drug: str):
     payload, status = _signal_service().get_drug_profile(drug)
@@ -267,8 +357,15 @@ def signal_detail_page(signal_id: int):
     detail, status = service.get_signal_page(signal_id)
     if status != 200 or not detail:
         abort(404)
+    # The investigation panel calls /api/investigate, which is rate limited and
+    # requires proof this pair was rendered by us: a short-lived HMAC over the
+    # pair, readable only from this page's HTML.
+    from app.api import protection
+
     return render_template("signal.html", signal=detail,
                            corpus=service.get_corpus_facts(),
+                           investigation_token=protection.mint_pair_token(
+                               detail["drug"], detail["event"]),
                            active_nav="signals")
 
 

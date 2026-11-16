@@ -69,6 +69,41 @@ def admin_api_key() -> str:
     return os.environ.get("ADMIN_API_KEY", "").strip()
 
 
+@lru_cache(maxsize=1)
+def investigation_token_secret() -> str:
+    """Signing key for /api/investigate page tokens.
+
+    Falls back to ADMIN_API_KEY so one secret covers both operator surfaces.
+    Empty disables /api/investigate (503) rather than leaving it open.
+    """
+    return (os.environ.get("INVESTIGATION_TOKEN_SECRET", "").strip()
+            or admin_api_key())
+
+
+@lru_cache(maxsize=1)
+def investigate_token_ttl_seconds() -> int:
+    """How long a minted page token stays valid."""
+    return int(os.environ.get("INVESTIGATE_TOKEN_TTL", "3600"))
+
+
+@lru_cache(maxsize=1)
+def investigate_rate_per_minute() -> int:
+    """Sustained /api/investigate calls allowed per client per minute."""
+    return int(os.environ.get("INVESTIGATE_RATE_PER_MINUTE", "10"))
+
+
+@lru_cache(maxsize=1)
+def investigate_burst() -> int:
+    """How many /api/investigate calls a client may make back to back."""
+    return int(os.environ.get("INVESTIGATE_BURST", "3"))
+
+
+@lru_cache(maxsize=1)
+def investigate_max_concurrent() -> int:
+    """Investigations allowed in flight at once, across all clients."""
+    return int(os.environ.get("INVESTIGATE_MAX_CONCURRENT", "2"))
+
+
 def environment() -> str:
     return os.environ.get("ENVIRONMENT", "development")
 

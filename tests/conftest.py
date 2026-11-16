@@ -10,6 +10,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 SAMPLES = PROJECT_ROOT / "data" / "samples"
+
+# /api/investigate refuses to run without a signing secret (503 by design), so
+# the suite sets one before any app is created. Rate limits are generous here:
+# the tests that exercise throttling install their own limiter instead of
+# leaning on the ambient budget.
+os.environ.setdefault("INVESTIGATION_TOKEN_SECRET", "test-investigation-secret")
+os.environ.setdefault("INVESTIGATE_RATE_PER_MINUTE", "600")
+os.environ.setdefault("INVESTIGATE_BURST", "100")
+os.environ.setdefault("INVESTIGATE_MAX_CONCURRENT", "4")
 FIXTURE_Q1 = SAMPLES / "fixture_2024q1"
 FIXTURE_Q2 = SAMPLES / "fixture_2024q2"
 
