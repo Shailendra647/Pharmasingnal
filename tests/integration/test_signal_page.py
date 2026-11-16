@@ -93,6 +93,16 @@ def _sql(url: str, query: str, params: tuple = ()):
 def pair(test_db_url):
     for statement in SEED:
         _sql(test_db_url, statement)
+    # The seed writes cases directly, bypassing ingestion, so the per-quarter
+    # margins ingestion rebuilds are refreshed here: the page reads them.
+    from app.repositories.signal_repository import refresh_quarter_margins
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        refresh_quarter_margins(conn)
+        conn.commit()
+    finally:
+        conn.close()
     yield
     for statement in CLEANUP:
         _sql(test_db_url, statement, (DRUG,))
@@ -226,3 +236,38 @@ def test_no_legacy_chrome_or_remote_assets(client, test_db_url):
         if "localhost" not in url and "127.0.0.1" not in url
     ]
     assert remote == []
+
+
+# ---------------------------------------------------------------------------
+# per-quarter margins (migration 004)
+# ---------------------------------------------------------------------------
+def test_stored_margins_equal_the_live_counts(test_db_url, pair):
+    """Precomputing must not change a figure: stored == live, row for row."""
+    from app.repositories import signal_repository as repo
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        stored = repo.get_pair_quarterly(conn, DRUG, EVENT)
+        live = repo._pair_quarterly_live(conn, DRUG, EVENT)
+    finally:
+        conn.close()
+    assert stored == live
+    seeded = [r for r in stored if r["quarter"] in
+              ("2024q1", "2024q2", "2024q3", "2024q4")]
+    assert [r["a"] for r in seeded] == [1, 1, 1, 1]
+    assert [r["drug_cases"] for r in seeded] == [1, 1, 1, 1]
+    assert [r["event_cases"] for r in seeded] == [1, 1, 1, 1]
+    assert all(r["population_cases"] >= 1 for r in seeded)
+
+
+def test_page_reads_stored_margins_without_counting_the_corpus(
+        test_db_url, pair, monkeypatch):
+    """Regression: rendering the page must not run the live aggregates."""
+    from app.repositories import signal_repository as repo
+
+    def live_scan(*args, **kwargs):
+        raise AssertionError("signal page ran the live per-quarter aggregate")
+
+    monkeypatch.setattr(repo, "_pair_quarterly_live", live_scan)
+    html = _page(create_app(database_url=test_db_url).test_client(), test_db_url)
+    assert "ZZSDTRUG" in html

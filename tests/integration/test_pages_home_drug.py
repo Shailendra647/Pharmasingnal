@@ -69,13 +69,29 @@ def _sql(url: str, query: str, params: tuple = ()):
         conn.close()
 
 
+def _refresh_margins(url: str) -> None:
+    """The seed writes cases directly, bypassing ingestion, and the pages read
+    the per-quarter margins ingestion maintains — so rebuild them here (the
+    same contract test_signal_page.py relies on)."""
+    from app.repositories.signal_repository import refresh_quarter_margins
+
+    conn = psycopg2.connect(url)
+    try:
+        refresh_quarter_margins(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
 @pytest.fixture()
 def seeded(test_db_url):
     for statement in SEED:
         _sql(test_db_url, statement)
+    _refresh_margins(test_db_url)
     yield
     for statement in CLEANUP:
         _sql(test_db_url, statement, (DRUG,))
+    _refresh_margins(test_db_url)
 
 
 @pytest.fixture()

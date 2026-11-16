@@ -731,12 +731,66 @@ def list_drug_reactions(
 # Phase 3.3: signal detail evidence
 # ---------------------------------------------------------------------------
 
-def get_pair_quarterly(conn, drug: str, event: str) -> list[dict[str, Any]]:
-    """Quarter-ascending series for one pair: a, drug cases, event cases, N.
+def refresh_quarter_margins(conn) -> dict[str, int]:
+    """Rebuild the per-quarter margins the signal page reads.
 
-    The quarterly PRR needs all four populations for the same quarter, and
-    signal_quarterly only stores the co-occurrence count, so the drug total,
-    event total and background N are counted live from the current cases.
+    Three counts per quarter — the quarter's current cases, and how many of
+    those cases mention each drug / each reaction — which are independent of
+    the pair being viewed and therefore belong in the corpus, not in the page
+    render. Ingestion calls this after loading and dedup flagging; without it
+    get_pair_quarterly falls back to counting live.
+
+    Replaced wholesale inside the caller's transaction: a quarter whose cases
+    were re-ingested can gain or lose rows, and a leftover row would be a
+    figure that no longer measures anything. Readers keep seeing the previous
+    set until the caller commits.
+    """
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM quarter_population")
+        cur.execute(
+            """
+            INSERT INTO quarter_population (quarter, n)
+            SELECT source_quarter, COUNT(*)
+            FROM cases WHERE is_current
+            GROUP BY 1
+            """
+        )
+        population = cur.rowcount
+
+        cur.execute("DELETE FROM drug_quarter_counts")
+        cur.execute(
+            """
+            INSERT INTO drug_quarter_counts (drug, quarter, n)
+            SELECT cd.drug_normalized, c.source_quarter,
+                   COUNT(DISTINCT cd.primaryid)
+            FROM case_drugs cd
+            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
+            GROUP BY 1, 2
+            """
+        )
+        drugs = cur.rowcount
+
+        cur.execute("DELETE FROM event_quarter_counts")
+        cur.execute(
+            """
+            INSERT INTO event_quarter_counts (event, quarter, n)
+            SELECT ce.event_term, c.source_quarter,
+                   COUNT(DISTINCT ce.primaryid)
+            FROM case_events ce
+            JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
+            GROUP BY 1, 2
+            """
+        )
+        events = cur.rowcount
+    return {"quarters": population, "drug_rows": drugs, "event_rows": events}
+
+
+def _pair_quarterly_live(conn, drug: str, event: str
+                         ) -> list[dict[str, Any]]:
+    """Count the pair's quarterly populations from the case tables.
+
+    The fallback when the margin tables are empty (a corpus ingested before
+    migration 004, or one loaded without the ingest hook).
     """
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
@@ -781,6 +835,58 @@ def get_pair_quarterly(conn, drug: str, event: str) -> list[dict[str, Any]]:
              drug.strip().upper(), event.strip().upper()),
         )
         return [dict(row) for row in cur.fetchall()]
+
+
+def _pair_quarterly_stored(conn, drug: str, event: str
+                           ) -> list[dict[str, Any]]:
+    """Same series, read from the margins stored at ingest.
+
+    One row per loaded quarter (eight, for the current corpus) instead of three
+    grouped scans over the case tables. The values are the same numbers the
+    live path counts: quarter_population is COUNT(*) of the quarter's current
+    cases, and the two margin tables hold COUNT(DISTINCT primaryid) per drug
+    and per reaction, exactly what the live joins produce.
+    """
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            SELECT qp.quarter,
+                   COALESCE(sq.a, 0) AS a,
+                   COALESCE(d.n, 0) AS drug_cases,
+                   COALESCE(e.n, 0) AS event_cases,
+                   qp.n AS population_cases
+            FROM quarter_population qp
+            LEFT JOIN drug_quarter_counts d
+                   ON d.quarter = qp.quarter AND d.drug = %s
+            LEFT JOIN event_quarter_counts e
+                   ON e.quarter = qp.quarter AND e.event = %s
+            LEFT JOIN signal_quarterly sq
+                   ON sq.quarter = qp.quarter
+                  AND sq.drug = %s
+                  AND sq.event = %s
+                  AND NOT sq.primary_suspect_mode
+            ORDER BY qp.quarter ASC
+            """,
+            (drug.strip().upper(), event.strip().upper(),
+             drug.strip().upper(), event.strip().upper()),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
+def get_pair_quarterly(conn, drug: str, event: str) -> list[dict[str, Any]]:
+    """Quarter-ascending series for one pair: a, drug cases, event cases, N.
+
+    The quarterly PRR needs all four populations for the same quarter, and
+    signal_quarterly only stores the co-occurrence count, so the drug total,
+    event total and background N come from the per-quarter margins ingested
+    with the corpus (migration 004). If those margins are absent — a database
+    loaded before that migration — the counts are taken live, which is why
+    both paths exist and a parity test keeps them equal.
+    """
+    rows = _pair_quarterly_stored(conn, drug, event)
+    if rows:
+        return rows
+    return _pair_quarterly_live(conn, drug, event)
 
 
 def pair_single_event_counts(conn, drug: str, event: str

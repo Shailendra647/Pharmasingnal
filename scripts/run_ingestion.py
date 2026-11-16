@@ -25,7 +25,7 @@ from app.faers.dedupe import VersionRecord           # noqa: E402
 from app.faers.parse import normalize_quarter, parse_quarter  # noqa: E402
 from app.faers.quality import QualityReport          # noqa: E402
 from app.faers.transform import transform_quarter    # noqa: E402
-from app.repositories import loader                  # noqa: E402
+from app.repositories import loader, signal_repository  # noqa: E402
 
 DATASETS = ("demo", "drug", "reac")
 
@@ -231,6 +231,15 @@ def main(argv: list[str] | None = None) -> int:
             dedup_stats = _dedup_pass(conn, pairs, args.raw_root)
             print(f"[ingest] current={dedup_stats.marked_current} "
                   f"stale={dedup_stats.marked_stale}")
+
+        # The signal page reads per-quarter drug/event/population margins
+        # instead of counting them per view (migration 004). They depend on
+        # is_current, so they are rebuilt after the dedup pass, in this run's
+        # transaction: a failure here rolls back with the run.
+        print("[ingest] rebuilding per-quarter margins (population, drug, event)")
+        margins = signal_repository.refresh_quarter_margins(conn)
+        conn.commit()
+        print(f"[ingest] margins: {margins}")
 
         counts = loader.database_counts(conn)
         report.set_database_counts(counts)
