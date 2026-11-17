@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 import pytest
 
+from tests.conftest import require_database
+
 MIGRATION_DIR = (
     Path(__file__).resolve().parents[2]
     / "docs"
@@ -89,7 +91,7 @@ def test_preflight_inspection_runs_cleanly_on_test_db():
     try:
         conn = psycopg2.connect(settings.test_database_url())
     except psycopg2.OperationalError:
-        pytest.skip("Test database not reachable; skipping preflight inspection test")
+        require_database("Test database not reachable; skipping preflight inspection test")
 
     try:
         conn.autocommit = True  # read-only inspection statements
@@ -233,7 +235,7 @@ def test_forward_postflight_rollback_execute_end_to_end():
         ensure_database(url)
         apply_migrations(url)
     except psycopg2.OperationalError as exc:
-        pytest.skip(f"PostgreSQL not available for lifecycle test: {exc}")
+        require_database(f"PostgreSQL not available for lifecycle test: {exc}")
 
     try:
         # ---- seed: 7 brand rows, 2 controls, a NULL-drug_seq brand, ---------
@@ -367,7 +369,7 @@ def test_migration_functional_lifecycle_on_test_db():
     try:
         conn = psycopg2.connect(test_url)
     except psycopg2.OperationalError:
-        pytest.skip("Test database not reachable; skipping functional DB test")
+        require_database("Test database not reachable; skipping functional DB test")
 
     conn.autocommit = False
     cur = conn.cursor()

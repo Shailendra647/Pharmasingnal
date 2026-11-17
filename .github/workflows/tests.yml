@@ -1,0 +1,124 @@
+# Mandatory CI gate for the full test suite (audit 2026-11-01, Phase A).
+#
+# Before this file the repository had four workflows — evaluation,
+# figures-drift, figures-drift-alert, migration-004 — and NOT ONE of them ran
+# `pytest`: the 485-test suite was a local-only gate, so a broken test merged
+# green. This job makes the suite a build gate.
+#
+# Two rules make that gate honest rather than decorative:
+#
+#   1. PostgreSQL is a real service in this job. The databases are created
+#      (scripts/create_databases.py) and migrated (scripts/migrate.py) before
+#      the suite runs, so integration tests execute instead of skipping.
+#   2. No silent skips. Every database-dependent test routes its
+#      "PostgreSQL is unreachable" branch through tests/conftest.py's
+#      require_database(), which SKIPS only on a developer machine and FAILS
+#      whenever CI is set. A dead service therefore turns this job red with a
+#      named cause — never green-with-skips.
+#
+# The job holds no credentials of any kind: the database is this run's own
+# ephemeral PostgreSQL service, wiped with the runner.
+name: tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+  # No path filter on purpose: a required check must report on every change,
+  # otherwise a docs-only pull request leaves the gate permanently pending.
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: full test suite (PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same server version as evaluation.yml and the migration-004
+        # rehearsal: one version the repository is known to run on.
+        postgres: ["14"]
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: postgres
+          # The suite's target database must exist at startup: the first
+          # reachability check connects to it, and that check exists only to
+          # turn a *dead* service red with a clear message.
+          POSTGRES_DB: pharmasignal_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # Explicit (GitHub sets it too): require_database() keys off CI to turn
+      # a database skip into a failure.
+      CI: "true"
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pharmasignal
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pharmasignal_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # A real .venv, as locally: it is what app/bootstrap.py replays into and
+      # what tests/unit/test_bootstrap.py needs to exercise the replay path.
+      - name: Create the project venv and install pinned dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+
+      # First validation step, credential-free: a runner whose interpreter is
+      # missing a pin fails here in seconds, before any database work.
+      # Exit 0 = interpreter complete; 1 = invalid or unresolvable.
+      - name: Interpreter bootstrap self-check (a misconfigured runner fails in seconds)
+        run: .venv/bin/python -m app.bootstrap --check
+
+      # Fail here, with a message naming the cause, if the service is dead —
+      # instead of letting every database test report an opaque failure (or,
+      # before this workflow existed, a skip). host+db, never credentials:
+      # urlsplit keeps this safe for password-bearing DSNs and for the
+      # credential-less local form alike.
+      - name: PostgreSQL is reachable (a dead service must fail, not skip)
+        run: |
+          .venv/bin/python -c "import psycopg2; from urllib.parse import urlsplit; \
+          from app.config import settings; \
+          url = settings.test_database_url(); \
+          conn = psycopg2.connect(url); conn.close(); \
+          u = urlsplit(url); print('reachable:', u.hostname + u.path)"
+
+      # Requirement 3 of Phase A: create the databases and apply the
+      # migrations explicitly, so a schema error is attributed to the
+      # migration step rather than to 40 tests that never got a table.
+      - name: Create the test database
+        run: |
+          .venv/bin/python -c "from scripts.create_databases import ensure_database; \
+          from app.config import settings; \
+          ensure_database(settings.database_url()); \
+          ensure_database(settings.test_database_url())"
+
+      - name: Apply migrations (dev and test databases)
+        run: |
+          .venv/bin/python scripts/migrate.py
+          .venv/bin/python scripts/migrate.py --test
+
+      # The gate itself. -ra summarises every skip so a skip is visible in the
+      # log; with require_database() failing under CI, a skip here can only be
+      # the one documented non-database case (test_bootstrap's pre-3.10
+      # interpreter probe, which Linux runners do not have).
+      - name: Run the full test suite
+        run: .venv/bin/python -m pytest -ra

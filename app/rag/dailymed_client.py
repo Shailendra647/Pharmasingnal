@@ -54,6 +54,19 @@ DEFAULT_FOCUS_DRUG_SPLS: dict[str, dict[str, str]] = {
 }
 
 
+def brand_names_for(drug: str) -> list[str]:
+    """Trading names the label ingested for this generic drug uses for itself.
+
+    Only what the ingest configuration knows: the curated reference SPLs above,
+    which are the labels this deployment fetches by default. A drug with no
+    curated entry has no known brand here, and the citation gate then accepts
+    only its generic name and the reaction term.
+    """
+    entry = DEFAULT_FOCUS_DRUG_SPLS.get((drug or "").strip().upper())
+    brand = ((entry or {}).get("brand_name") or "").strip()
+    return [brand] if brand else []
+
+
 # Product-title signals used to pick which SPL represents a generic drug.
 # Combination products list several actives in parentheses, and veterinary
 # products dose animals — neither describes what an FAERS signal is about.

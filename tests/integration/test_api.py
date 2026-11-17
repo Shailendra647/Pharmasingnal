@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from app.api import create_app
+from tests.conftest import require_database
 
 
 @pytest.fixture()
@@ -66,12 +67,17 @@ def test_data_quality_returns_measured_report(client):
 
 def test_data_quality_empty_database_returns_null_report():
     """Fresh database: absence of a report is a valid 200 state."""
+    import psycopg2
+
     from scripts.create_databases import ensure_database
     from scripts.migrate import apply_migrations
 
     url = "postgresql://localhost:5432/pharmasignal_test_empty"
-    ensure_database(url)
-    apply_migrations(url)
+    try:
+        ensure_database(url)
+        apply_migrations(url)
+    except psycopg2.OperationalError as exc:
+        require_database(f"PostgreSQL not available: {exc}")
     app = create_app(database_url=url)
     app.config["TESTING"] = True
     res = app.test_client().get("/api/data-quality")

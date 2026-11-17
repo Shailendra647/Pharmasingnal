@@ -12,6 +12,7 @@ import pytest
 from app.config import settings
 from app.evaluation import BASELINE_CASES, run_evaluation
 from app.evaluation.seed import cleanup, seed_evaluation_data
+from tests.conftest import require_database
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def eval_conn():
     try:
         conn = psycopg2.connect(settings.test_database_url())
     except psycopg2.OperationalError:
-        pytest.skip("Test database not reachable; skipping evaluation integration tests")
+        require_database("Test database not reachable; skipping evaluation integration tests")
 
     # Same dataset scripts/seed_evaluation.py plants in CI, so this test and
     # the CI evaluation run can never drift apart.

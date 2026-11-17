@@ -23,6 +23,7 @@ import psycopg2
 import pytest
 
 from scripts.report_figures import SNAPSHOT_SCHEMA, main
+from tests.conftest import require_database
 
 # (generic, brand, label-canonical event) per focus target. One seeded case per
 # (drug, event) role keeps every §7.1-§7.3 figure well-defined: each target has
@@ -199,7 +200,7 @@ def test_diff_after_forward_and_rollback_lifecycle(tmp_path, capsys):
         ensure_database(url)
         apply_migrations(url)
     except psycopg2.OperationalError as exc:
-        pytest.skip(f"PostgreSQL not available for CLI lifecycle test: {exc}")
+        require_database(f"PostgreSQL not available for CLI lifecycle test: {exc}")
 
     try:
         # Seed one round of focus-drug data: for every target a generic case, a

@@ -27,6 +27,7 @@ from app.evaluation.cases import (
     SCENARIO_UNSUPPORTED_CLAIM,
     VERIFIED,
 )
+from app.rag.dailymed_client import brand_names_for
 from app.repositories.loader import transaction
 from app.tools.label_tool import search_labels
 from app.tools.signal_tool import get_signal_scores
@@ -194,6 +195,7 @@ def _verify_tampered(
         retrieved_chunks=chunks,
         report_text=report.get("summary", ""),
         require_label_evidence=True,
+        drug_aliases=brand_names_for((signal_data or {}).get("drug") or ""),
     )
     status = VERIFIED if result.passed else "FLAGGED_WITH_WARNINGS"
     return status, result.summary()

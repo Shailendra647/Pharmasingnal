@@ -20,6 +20,33 @@ os.environ.setdefault("INVESTIGATION_TOKEN_SECRET", "test-investigation-secret")
 os.environ.setdefault("INVESTIGATE_RATE_PER_MINUTE", "600")
 os.environ.setdefault("INVESTIGATE_BURST", "100")
 os.environ.setdefault("INVESTIGATE_MAX_CONCURRENT", "4")
+
+
+def _in_ci() -> bool:
+    """True on a CI runner (GitHub Actions sets CI=true)."""
+    return os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
+
+
+def require_database(message: str) -> None:
+    """Database unavailable: skip on a developer machine, FAIL in CI.
+
+    Every database-dependent test routes its "PostgreSQL is unreachable"
+    branch through this helper (audit 2026-11-01, Phase A).
+
+    Locally that is an environment gap — PostgreSQL simply is not running —
+    so the test skips, exactly as before. In CI it is a broken gate: a skipped
+    integration test is a green build that proved nothing, so the run fails
+    loudly instead and names the cause. GitHub Actions sets CI=true for every
+    job, and .github/workflows/tests.yml sets it explicitly as well.
+    """
+    if _in_ci():
+        pytest.fail(
+            f"CI requires PostgreSQL but it is unavailable — {message}",
+            pytrace=False,
+        )
+    pytest.skip(message)
+
+
 FIXTURE_Q1 = SAMPLES / "fixture_2024q1"
 FIXTURE_Q2 = SAMPLES / "fixture_2024q2"
 
@@ -68,5 +95,5 @@ def test_db_url() -> str:
                 cur.execute(f"TRUNCATE {table} RESTART IDENTITY CASCADE")
         conn.close()
     except psycopg2.OperationalError as exc:
-        pytest.skip(f"PostgreSQL not available for integration tests: {exc}")
+        require_database(f"PostgreSQL not available for integration tests: {exc}")
     return url

@@ -3,7 +3,9 @@
 Core safety layer for agentic investigation reports:
 1. Numeric verification: Compares structured claims directly against authoritative
    database values (exact match for counts, ±0.05 for statistical ratios).
-2. Citation verification: Verifies quoted spans against retrieved label chunks.
+2. Citation verification: Verifies quoted spans against retrieved label chunks, and
+   that the quoted sentence names this drug (by generic or by its label's brand
+   name) or this reaction at all.
 3. Causal language guard: Rejects unsupported causal assertions on voluntary FAERS data.
 4. Arithmetic self-check: Rebuilds PRR, ROR and chi-square from the row's own 2x2
    cells, so the stored row is checked against its arithmetic and not only
@@ -238,15 +240,61 @@ def verify_numeric_claims(
     return all_passed, passed_count, len(claims) - passed_count, details
 
 
+# A mention must be a word of at least this many characters: shorter strings
+# ("X", "no") would match almost any sentence and make the check decorative.
+_MENTION_MIN_TOKEN = 4
+
+
+def _term_needles(term: str | None) -> list[str]:
+    normalized = _normalize_span(term or "")
+    if not normalized:
+        return []
+    tokens = [t for t in re.split(r"[^a-z0-9]+", normalized)
+              if len(t) >= _MENTION_MIN_TOKEN]
+    return tokens or [normalized]
+
+
+def quote_mentions_term(text: str | None, term: str | None) -> bool:
+    """True when the text names this term as a word, case and punctuation aside.
+
+    Brand and generic names differ ("LIPITOR" against "ATORVASTATIN"), which is
+    why the citation gate accepts the drug *or* the reaction: a sentence that
+    names neither is not evidence about this pair, however exactly it was
+    copied out of the label.
+    """
+    haystack = _normalize_span(text or "")
+    if not haystack:
+        return False
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack)
+        for needle in _term_needles(term)
+    )
+
+
 def verify_citations(
     citations: list[Citation] | None,
     retrieved_chunks: list[dict[str, Any]] | None,
     require_citations: bool = False,
+    drug: str | None = None,
+    event: str | None = None,
+    drug_aliases: list[str] | None = None,
 ) -> tuple[bool, list[str]]:
-    """Verify that cited quotation spans exist verbatim in retrieved chunks."""
+    """Verify cited spans exist verbatim in retrieved chunks and are on-topic.
+
+    When `drug` and `event` are supplied, each quoted sentence must also name
+    one of them, or one of `drug_aliases` — the brand names the drug's label
+    uses for itself. A label talks about LIPITOR, not about ATORVASTATIN, so a
+    sentence naming only the brand is evidence about this drug; without the
+    aliases it would have to lean on the reaction term to pass. Retrieval is
+    keyword-based, so a chunk can be fetched because the term appears somewhere
+    in it while the sentence quoted as evidence is about something else
+    entirely; verbatim matching alone would bless that.
+    """
     c_list = citations or []
     chunks_list = retrieved_chunks or []
     errors: list[str] = []
+    aliases = [a for a in (drug_aliases or []) if _term_needles(a)]
+    require_mention = bool(_term_needles(drug) or _term_needles(event))
 
     if not c_list:
         if require_citations:
@@ -275,6 +323,17 @@ def verify_citations(
         if span_norm not in text_norm:
             errors.append(
                 f"Quoted span '{cit.quoted_span[:40]}...' was not found in text of chunk '{cit.chunk_id}'"
+            )
+
+        if require_mention and not (
+            quote_mentions_term(cit.quoted_span, drug)
+            or quote_mentions_term(cit.quoted_span, event)
+            or any(quote_mentions_term(cit.quoted_span, alias) for alias in aliases)
+        ):
+            also = f" nor its label's name ({', '.join(aliases)})" if aliases else ""
+            errors.append(
+                f"Quoted span for chunk '{cit.chunk_id}' names neither {drug} "
+                f"nor {event}{also}: '{cit.quoted_span[:40]}'"
             )
 
     return (len(errors) == 0), errors
@@ -440,6 +499,7 @@ def verify_investigation_report(
     report_text: str,
     require_label_evidence: bool = True,
     require_claims: bool = True,
+    drug_aliases: list[str] | None = None,
 ) -> VerificationResult:
     """Run full deterministic battery: numeric claims + label evidence + citation spans + causal guard.
 
@@ -482,6 +542,9 @@ def verify_investigation_report(
         citations_list,
         chunks_list,
         require_citations=require_label_evidence,
+        drug=(signal_data or {}).get("drug"),
+        event=(signal_data or {}).get("event"),
+        drug_aliases=drug_aliases,
     )
 
     # 4. Causal language guard

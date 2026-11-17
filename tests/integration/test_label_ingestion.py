@@ -19,6 +19,7 @@ from app.config import settings
 from app.rag.spl_parser import parse_spl_xml
 from app.repositories import doc_repository, loader
 from scripts.ingest_labels import ingest_label, main as ingest_main
+from tests.conftest import require_database
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "spl"
 
@@ -29,7 +30,7 @@ def test_db_conn():
     try:
         conn = psycopg2.connect(test_url)
     except psycopg2.OperationalError:
-        pytest.skip("Test database not reachable; skipping label ingestion integration tests")
+        require_database("Test database not reachable; skipping label ingestion integration tests")
 
     # Clean doc_chunks before and after test
     with conn.cursor() as cur:

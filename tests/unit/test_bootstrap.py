@@ -18,6 +18,10 @@ The self-test (`python -m app.bootstrap --check`) is pinned here too: every
 plan state must produce the verdict it claims, must agree with what
 ensure_venv() actually does in that same state (so the report cannot drift
 from the behavior), and the documented command must really run and exit 0.
+
+The probes that need the checkout's own interpreter call project_venv(): a
+fresh clone has no .venv, and there is nothing truthful to assert about a
+path that does not exist, so they skip with the command that creates it.
 """
 from __future__ import annotations
 
@@ -29,7 +33,35 @@ import pytest
 from app import bootstrap
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-VENV_BIN = PROJECT_ROOT / ".venv" / "bin"
+_VENV_DIR = PROJECT_ROOT / ".venv"
+VENV_BIN = _VENV_DIR / "bin"
+
+
+def project_venv() -> Path:
+    """The checkout's own .venv/bin, or skip with a reason naming what is missing.
+
+    A fresh clone has no .venv: it is created locally — and by CI, before the
+    suite runs — from requirements.txt. The tests below prove what the
+    bootstrap does with *this checkout's* interpreter, so without one they
+    would be asserting about a path that does not exist; skipping with the
+    command that fixes it keeps a clean clone's suite green without pretending
+    it verified anything.
+
+    A .venv that is a symlink to another tree is skipped too: bootstrap reports
+    the interpreter it actually re-runs into, which would be that other tree,
+    not the one under test.
+    """
+    if _VENV_DIR.is_symlink():
+        pytest.skip(
+            f".venv links to {_VENV_DIR.resolve()}, not this checkout: "
+            "create a local one with `python -m venv .venv`"
+        )
+    if not (VENV_BIN / "python").exists():
+        pytest.skip(
+            "this checkout has no .venv: create it with "
+            "`python -m venv .venv && .venv/bin/python -m pip install -r requirements.txt`"
+        )
+    return VENV_BIN
 
 
 # ---------------------------------------------------------------------------
@@ -49,8 +81,9 @@ def test_ensure_venv_is_a_silent_noop_with_a_complete_interpreter(capsys):
 
 def test_real_venv_counterparts_exist():
     """Every command the mapping targets (.venv/bin/<name>) must exist."""
+    venv_bin = project_venv()
     for name in ("pytest", "py.test", "python", "python3"):
-        assert (VENV_BIN / name).exists(), f".venv/bin/{name} is missing"
+        assert (venv_bin / name).exists(), f".venv/bin/{name} is missing"
 
 
 # ---------------------------------------------------------------------------
@@ -97,15 +130,16 @@ def test_shebang_executed_script_is_replayed_with_the_venv_interpreter(tmp_path)
 
 def test_documented_launch_forms_all_replay_onto_existing_interpreters():
     """The commands README/runbook tell operators to run must all be replayable."""
+    venv_bin = project_venv()
     for argv in (
         ["pytest", "-q"],
-        [str(VENV_BIN / "python"), "-m", "pytest", "-q"],
+        [str(venv_bin / "python"), "-m", "pytest", "-q"],
         ["python3", "scripts/report_figures.py", "--check"],
         ["/opt/homebrew/bin/python3.13", str(PROJECT_ROOT / "scripts" / "report_figures.py"),
          "--check"],
         [str(PROJECT_ROOT / "scripts" / "migrate.py"), "--test"],
     ):
-        cmd = bootstrap.reexec_command(VENV_BIN, argv)
+        cmd = bootstrap.reexec_command(venv_bin, argv)
         assert cmd is not None, argv
         assert Path(cmd[0]).exists(), f"{argv} -> {cmd[0]} does not exist"
 
@@ -347,8 +381,9 @@ def test_a_real_child_exit_code_passes_through_unchanged():
     """Spawn exactly the way ensure_venv() does; the code must survive."""
     import subprocess
 
+    venv_bin = project_venv()
     ret = subprocess.call(
-        [str(VENV_BIN / "python"), "-c", "import sys; sys.exit(3)"]
+        [str(venv_bin / "python"), "-c", "import sys; sys.exit(3)"]
     )
     assert bootstrap.exit_code(ret) == 3
 
@@ -389,6 +424,7 @@ def test_check_under_the_project_interpreter_reports_complete(capsys):
 
 
 def test_check_names_the_venv_target_and_whether_it_exists(capsys):
+    project_venv()
     bootstrap.self_check()
     out = capsys.readouterr().out
     assert _field(out, "venv interpreter") == (
@@ -455,6 +491,7 @@ def test_an_available_venv_is_not_the_same_as_an_armed_fallback(capsys):
     """The distinction that matters most: .venv/ being present does NOT mean
     the fallback is enabled. Here the venv exists and the interpreter is
     already complete, so the bootstrap would do nothing."""
+    project_venv()
     bootstrap.self_check()
     out = capsys.readouterr().out
     assert _field(out, "venv interpreter").endswith("(present)")
@@ -613,8 +650,9 @@ def test_the_documented_command_really_runs_and_exits_zero():
     """End-to-end proof of the interface the README documents."""
     import subprocess
 
+    venv_bin = project_venv()
     proc = subprocess.run(
-        [str(VENV_BIN / "python"), "-m", "app.bootstrap", "--check"],
+        [str(venv_bin / "python"), "-m", "app.bootstrap", "--check"],
         capture_output=True, text=True, cwd=PROJECT_ROOT,
     )
     assert proc.returncode == 0, proc.stderr
@@ -648,7 +686,11 @@ def _pre_310_python() -> str | None:
 def test_the_documented_command_works_on_a_pre_310_interpreter():
     """End-to-end on the interpreter the construction exists for: a system
     python3 without sys.orig_argv must replay, not refuse. Skips where no
-    such interpreter exists (Linux CI ships 3.10+)."""
+    such interpreter exists (Linux CI ships 3.10+).
+
+    This is the ONE sanctioned skip in CI: it needs an interpreter that is
+    not on a GitHub runner. It is not a database test, so require_database()
+    does not apply — see tests/unit/test_ci_gate.py for the pinned contract."""
     import subprocess
 
     old = _pre_310_python()

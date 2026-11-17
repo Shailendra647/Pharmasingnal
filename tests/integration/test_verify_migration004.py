@@ -23,6 +23,7 @@ import pytest
 from scripts.compute_signals import main as compute_main
 from scripts.report_figures import main as figures_main
 from scripts.verify_migration004 import main as verify_main
+from tests.conftest import require_database
 from tests.integration.test_report_figures_cli import FOCUS_SEED
 
 MIGRATION_DIR = (
@@ -64,7 +65,7 @@ def post_migration_db(tmp_path):
         ensure_database(url)
         apply_migrations(url)
     except psycopg2.OperationalError as exc:
-        pytest.skip(f"PostgreSQL not available for §5 rehearsal: {exc}")
+        require_database(f"PostgreSQL not available for §5 rehearsal: {exc}")
 
     conn = psycopg2.connect(url)
     try:

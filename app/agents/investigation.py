@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from app.rag.dailymed_client import brand_names_for
 from app.tools.label_tool import search_labels
 from app.tools.signal_tool import get_signal_scores
 from app.verification.claim_verifier import (
@@ -373,6 +374,7 @@ class InvestigationWorkflow:
             retrieved_chunks=state.retrieved_chunks,
             report_text=state.draft_summary,
             require_label_evidence=state.require_label_evidence,
+            drug_aliases=brand_names_for(state.drug),
         )
         logger.info(
             "Verification result: passed=%s (claims=%d/%d, evidence=%s, citations=%s, causal=%s)",
