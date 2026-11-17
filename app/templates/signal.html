@@ -67,6 +67,58 @@
   </p>
 </section>
 
+<section class="ds-section ds-investigation-section" aria-labelledby="ai-audit-title">
+  <div class="ds-investigation" id="ai-investigation" data-drug="{{ signal.drug }}" data-event="{{ signal.event }}" data-token="{{ investigation_token }}">
+    <div class="ds-investigation__header">
+      <div>
+        <p class="ds-eyebrow">Evidence Verification Engine</p>
+        <h2 id="ai-audit-title" class="ds-investigation__title">Signal verification &amp; FDA label check</h2>
+        <p class="ds-investigation__desc">
+          Re-reads this pair's figures straight from the database, quotes the
+          FDA label where the term appears, and checks every number and every
+          quote against the row it came from before showing you anything.
+        </p>
+      </div>
+      <div class="ds-investigation__actions">
+        <label for="investigation-mode" class="ds-visually-hidden">Investigation Mode</label>
+        <select id="investigation-mode" class="ds-select ds-select--sm" aria-label="Investigation mode">
+          <option value="comprehensive" selected>Figures + FDA label</option>
+          <option value="numeric_only">Figures only (faster)</option>
+        </select>
+        <button type="button" class="ds-btn ds-btn--primary" id="btn-run-investigation">
+          Run the check
+        </button>
+      </div>
+    </div>
+    <div id="investigation-output" class="ds-investigation__output" aria-live="polite">
+      <div class="ds-investigation-idle">
+        <div class="ds-investigation-idle__grid">
+          <div class="ds-idle-card">
+            <span class="ds-idle-card__num">01</span>
+            <strong>Figure check</strong>
+            <p>Reads PRR, ROR, Yates χ² and the 2×2 cells from the stored row, then compares every figure printed back to it.</p>
+          </div>
+          <div class="ds-idle-card">
+            <span class="ds-idle-card__num">02</span>
+            <strong>FDA label search</strong>
+            <p>Searches the ingested DailyMed label sections for this event. Drugs with no ingested label say so.</p>
+          </div>
+          <div class="ds-idle-card">
+            <span class="ds-idle-card__num">03</span>
+            <strong>Quote check</strong>
+            <p>Every label quote is matched character-for-character against the stored label text.</p>
+          </div>
+          <div class="ds-idle-card">
+            <span class="ds-idle-card__num">04</span>
+            <strong>Wording guard</strong>
+            <p>Rejects causal phrasing: a reporting pattern is not a risk, and not an incidence.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="ds-section" aria-labelledby="meaning-title">
   <h2 id="meaning-title">What this number means</h2>
   <p class="ds-prose">
@@ -218,4 +270,8 @@
   </div>
   <div class="ds-citation" id="citation">PharmaSignal. {{ signal.drug }} / {{ signal.event }}, signal #{{ signal.signal_id }}. FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }}, refreshed {% if corpus.refreshed_at %}{{ corpus.refreshed_at.strftime('%d %B %Y') }}{% else %}never{% endif %}. N = {{ corpus.cases_current|number_format }} reports. {{ request.base_url }}</div>
 </section>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ asset_url('js/ds-investigation.js') }}"></script>
 {% endblock %}

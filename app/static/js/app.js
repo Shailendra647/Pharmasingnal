@@ -3,6 +3,16 @@
  * Pure Vanilla JS: SVG Chart rendering, autocomplete, dynamic filters, sensitivity toggle
  */
 
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   initSearchAutocomplete();
   initTrendCharts();
@@ -51,14 +61,17 @@ function setupAutocomplete(inputEl, listEl, apiEndpoint, getLabel) {
         }
 
         listEl.innerHTML = items
-          .map(
-            it => `
-            <div class="autocomplete-item" data-value="${getLabel(it)}">
-              <span class="ac-title">${getLabel(it)}</span>
-              <span class="ac-badge">${it.max_cases} cases</span>
+          .map(it => {
+            const label = getLabel(it);
+            const safeLabel = escapeHtml(label);
+            const safeCases = escapeHtml(String(it.max_cases));
+            return `
+            <div class="autocomplete-item" data-value="${safeLabel}">
+              <span class="ac-title">${safeLabel}</span>
+              <span class="ac-badge">${safeCases} cases</span>
             </div>
-          `
-          )
+          `;
+          })
           .join('');
         listEl.style.display = 'block';
 
@@ -151,7 +164,7 @@ function renderSvgLineChart(container, data) {
     .map((d, i) => {
       const cx = getX(i);
       const cy = getY(yValues[i]);
-      const label = d.quarter || '';
+      const label = escapeHtml(d.quarter || '');
       const val = yValues[i];
       return `
         <circle cx="${cx}" cy="${cy}" r="5" fill="#06b6d4" stroke="#ffffff" stroke-width="2">
@@ -213,7 +226,8 @@ function initDemographicCharts() {
         .map(it => {
           const count = it.cases || 0;
           const pct = ((count / total) * 100).toFixed(1);
-          const label = it.age_group || it.sex || it.role || 'Other';
+          const rawLabel = it.age_group || it.sex || it.role || 'Other';
+          const label = escapeHtml(rawLabel);
           return `
             <div style="margin-bottom: 0.75rem;">
               <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:0.25rem;">

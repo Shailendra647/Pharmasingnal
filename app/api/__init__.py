@@ -35,6 +35,25 @@ def _refresh_service() -> RefreshService:
                           runner=current_app.config.get("REFRESH_RUNNER"))
 
 
+# Routes that act on a credential: a pair token ("/investigate") or the admin
+# key ("/admin/*"). A wildcard CORS grant there would let any page that holds
+# one spend seconds of work from a foreign origin, and it contradicts the model
+# in app/api/protection.py — tokens are readable from our HTML precisely because
+# pages are not CORS-readable elsewhere. Nothing consumes these routes
+# cross-origin; the browser client is served by this same app.
+_GATED_API_PREFIXES = ("/api/investigate", "/api/admin/")
+
+
+def _cors_readable(path: str) -> bool:
+    """Whether a response may be read by another origin.
+
+    Public read endpoints answer with corpus figures that are already on the
+    pages, so a wildcard is harmless there. The credentialed routes are not
+    advertised cross-origin at all.
+    """
+    return path.startswith("/api/") and not path.startswith(_GATED_API_PREFIXES)
+
+
 def _require_admin(view):
     """Admin guard for /api/admin/*: shared secret, constant-time compare.
 
@@ -239,13 +258,13 @@ def api_investigate():
         protection.guard().release()
 
 
-@api_bp.get("/drugs/<drug>")
+@api_bp.get("/drugs/<path:drug>")
 def get_drug_profile(drug: str):
     payload, status = _signal_service().get_drug_profile(drug)
     return jsonify(payload), status
 
 
-@api_bp.get("/events/<event>")
+@api_bp.get("/events/<path:event>")
 def get_event_profile(event: str):
     payload, status = _signal_service().get_event_profile(event)
     return jsonify(payload), status
@@ -339,8 +358,14 @@ def index():
 
 @pages_bp.get("/dashboard")
 def dashboard_page():
-    stats = _signal_service().get_dashboard_stats()
-    return render_template("dashboard.html", stats=stats, active_nav="dashboard")
+    service = _signal_service()
+    stats = service.get_dashboard_stats()
+    return render_template(
+        "dashboard.html",
+        stats=stats,
+        corpus=service.get_corpus_facts(),
+        active_nav="dashboard",
+    )
 
 
 @pages_bp.get("/signals")
@@ -395,14 +420,15 @@ def signal_detail_page(signal_id: int):
     # pair, readable only from this page's HTML.
     from app.api import protection
 
-    return render_template("signal.html", signal=detail,
-                           corpus=service.get_corpus_facts(),
-                           investigation_token=protection.mint_pair_token(
-                               detail["drug"], detail["event"]),
-                           active_nav="signals")
+    return render_template(
+        "signal.html", signal=detail,
+        corpus=service.get_corpus_facts(),
+        investigation_token=protection.mint_pair_token(
+            detail["drug"], detail["event"]),
+        active_nav="signals")
 
 
-@pages_bp.get("/drugs/<drug>")
+@pages_bp.get("/drugs/<path:drug>")
 def drug_detail_page(drug: str):
     # Phase 3.2: the drug page is the centre of the product. Header counts come
     # from the profile; the table is one filtered, sorted, paginated page of
@@ -444,12 +470,18 @@ def drug_detail_page(drug: str):
     )
 
 
-@pages_bp.get("/events/<event>")
+@pages_bp.get("/events/<path:event>")
 def event_detail_page(event: str):
-    profile, status = _signal_service().get_event_profile(event)
+    service = _signal_service()
+    profile, status = service.get_event_profile(event)
     if status != 200 or not profile:
         abort(404)
-    return render_template("event_detail.html", profile=profile, active_nav="signals")
+    return render_template(
+        "event_detail.html",
+        profile=profile,
+        corpus=service.get_corpus_facts(),
+        active_nav="signals",
+    )
 
 
 @pages_bp.get("/data-quality")
@@ -459,8 +491,13 @@ def data_quality_page():
     # nested copies of the stored report.
     dq, _ = _system_service().data_quality()
     report = dq.get("report") if dq else None
-    return render_template("data_quality.html", dq=dq, report=report,
-                           active_nav="quality")
+    return render_template(
+        "data_quality.html",
+        dq=dq,
+        report=report,
+        corpus=_signal_service().get_corpus_facts(),
+        active_nav="quality",
+    )
 
 
 @pages_bp.get("/styleguide")
@@ -480,6 +517,7 @@ def styleguide_page():
 
 def _handle_500(exc: BaseException):
     # Secure error responses (spec §48): no stack traces to clients.
+    current_app.logger.error("Unhandled exception: %s", exc, exc_info=True)
     if request.path.startswith("/api/"):
         return jsonify({"status": "error", "message": "Internal server error"}), 500
     return "<h1>500 Internal Server Error</h1><p>An unexpected error occurred.</p>", 500
@@ -541,11 +579,24 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
 
     app.jinja_env.globals["asset_url"] = _asset_url
 
-
     app.register_blueprint(api_bp)
     app.register_blueprint(pages_bp)
     app.register_blueprint(probe_bp)
     app.register_error_handler(404, _handle_404)
     app.register_error_handler(500, _handle_500)
     app.register_error_handler(Exception, _handle_500)
+
+    @app.after_request
+    def _add_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if _cors_readable(request.path):
+            response.headers.setdefault("Access-Control-Allow-Origin", "*")
+            response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            response.headers.setdefault(
+                "Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Key"
+            )
+        return response
+
     return app

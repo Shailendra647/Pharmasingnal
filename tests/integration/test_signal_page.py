@@ -212,6 +212,17 @@ def test_page_offers_citation_and_download(client, test_db_url):
     assert f"/drugs/{DRUG}" in html and f"/events/{EVENT}" in html
 
 
+def test_investigation_panel_carries_a_token_for_this_pair(client, test_db_url):
+    """The panel's fetch is gated: the page must mint a token for this pair,
+    or the auto-run arrives unauthenticated and gets a 401."""
+    from app.api.protection import verify_pair_token
+
+    html = client.get(f"/signals/{_signal_id(test_db_url)}").get_data(as_text=True)
+    match = re.search(r'id="ai-investigation"[^>]*data-token="([^"]+)"', html)
+    assert match, "investigation panel has no data-token"
+    assert verify_pair_token(match.group(1), DRUG, EVENT)
+
+
 def test_primary_suspect_signal_renders_too(client, test_db_url):
     html = _page(client, test_db_url, mode=True)
     assert "Primary-suspect analysis" in html

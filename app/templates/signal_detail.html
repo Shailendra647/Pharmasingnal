@@ -25,7 +25,8 @@
       FAERS Disproportionality Signal ID: <code>#{{ signal.signal_id }}</code> &bull; Analyzed Period: <strong>{{ signal.period }}</strong>
     </p>
   </div>
-  <div style="display:flex; gap:0.5rem;">
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+    <a href="/api/investigate?drug={{ signal.drug }}&event={{ signal.event }}" target="_blank" class="btn btn-primary btn-sm" id="btn-investigate">Run Signal Investigation</a>
     <a href="/drugs/{{ signal.drug }}" class="btn btn-secondary btn-sm">View Drug Profile</a>
     <a href="/events/{{ signal.event }}" class="btn btn-secondary btn-sm">View Event Profile</a>
   </div>

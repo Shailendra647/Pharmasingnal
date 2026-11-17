@@ -1,150 +1,188 @@
-{% extends "base.html" %}
+{% extends "ds_base.html" %}
 
 {% block title %}Data Quality & Audit — PharmaSignal{% endblock %}
 {% block meta_description %}Ingestion pipeline audit report, row-level validation metrics, duplicate resolution, and completeness statistics.{% endblock %}
 
 {% block content %}
-<section class="page-header" id="quality-header">
-  <div>
-    <h1 class="page-title">Data Quality & Ingestion Audit</h1>
-    <p class="page-description">
-      Measured counts and audit trail for every pipeline stage &mdash; nothing silently discarded (spec &sect;7, &sect;38).
-    </p>
+<nav class="ds-crumbs" aria-label="Breadcrumb">
+  <a href="/">Home</a> <span aria-hidden="true">/</span>
+  <span aria-current="page">Data Audit</span>
+</nav>
+
+<header class="ds-page-header">
+  <p class="ds-eyebrow">
+    Pipeline Integrity &middot; Spec &sect;7, &sect;38
+  </p>
+  <h1 class="ds-page-header__title">
+    Data Quality &amp; Ingestion Audit
+  </h1>
+  <p class="ds-page-header__standfirst">
+    Measured counts and automated invariant checks for every pipeline stage &mdash; nothing silently discarded.
+  </p>
+  <div class="ds-meta">
+    <a href="/api/data-quality" target="_blank" class="ds-meta__item">View Raw JSON API &rarr;</a>
+    <span class="ds-meta__item">Deterministic verification on live PostgreSQL</span>
   </div>
-  <div>
-    <a href="/api/data-quality" target="_blank" class="btn btn-secondary btn-sm" id="btn-raw-json">
-      View Raw JSON &rarr;
-    </a>
-  </div>
-</section>
+</header>
 
 {% set audit = dq.audit if (dq and dq.audit) else none %}
 {% if audit %}
 {% set failing = audit.invariants | rejectattr("ok") | list %}
 
 <!-- Ingest Run Metadata + computed verdict -->
-<section class="glass-card" style="margin-bottom:2rem;" id="run-meta-card">
-  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
-    <div>
-      <div style="font-size:0.75rem; font-weight:600; text-transform:uppercase; color:var(--text-muted);">Latest Ingestion Run</div>
-      <div style="font-family:var(--font-display); font-size:1.5rem; font-weight:700; color:#fff; margin:0.2rem 0;">
-        Run #{{ audit.run.run_id if audit.run.run_id is not none else "&mdash;"|safe }} &bull; {{ audit.run.quarters|join(', ') }}
-      </div>
-      <div style="font-size:0.8rem; color:var(--text-secondary);">
+<section class="ds-section" id="run-meta-card">
+  <div class="ds-dossier__banner ds-dossier__banner--{% if failing %}review{% else %}consistent{% endif %}">
+    <div class="ds-dossier__badge">
+      {% if audit.error %}
+        <span class="ds-verdict ds-verdict--review">
+          <span class="ds-verdict__glyph">&#9650;</span>
+          <span class="ds-verdict__label">AUDIT UNAVAILABLE</span>
+        </span>
+      {% elif failing %}
+        <span class="ds-verdict ds-verdict--artifact" id="pipeline-badge">
+          <span class="ds-verdict__glyph">&#10007;</span>
+          <span class="ds-verdict__label">CHECK FAILED: {{ failing|length }} of {{ audit.invariants|length }} &mdash; {{ failing[0].label }}</span>
+        </span>
+      {% else %}
+        <span class="ds-verdict ds-verdict--consistent" id="pipeline-badge">
+          <span class="ds-verdict__glyph">&#10003;</span>
+          <span class="ds-verdict__label">PIPELINE VERIFIED ({{ audit.invariants|length }}/{{ audit.invariants|length }} checks)</span>
+        </span>
+      {% endif %}
+    </div>
+    <div class="ds-dossier__headline">
+      <h2 style="font-family:var(--font-serif); font-size:1.35rem; margin:0 0 0.35rem;">
+        Run #{{ audit.run.run_id if audit.run.run_id is not none else "&mdash;"|safe }} &bull; Quarters: {{ audit.run.quarters|join(', ') }}
+      </h2>
+      <p class="ds-meta">
         Report generated:
         <strong title="{{ audit.run.generated_at }}">{{ audit.run.generated_display|default(audit.run.generated_at, true) }}</strong>
         &nbsp;&bull;&nbsp; Audit computed:
         <strong title="{{ audit.generated_at }}">{{ audit.generated_display|default(audit.generated_at, true) }}</strong>
-        &nbsp;&bull;&nbsp; {{ audit.scope }}
-      </div>
-    </div>
-    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-      {% if audit.error %}
-        <span class="badge badge-warning" title="{{ audit.error }}">AUDIT UNAVAILABLE &mdash; see notes</span>
-      {% elif failing %}
-        <span class="badge badge-critical" id="pipeline-badge">
-          CHECK FAILED: {{ failing|length }} of {{ audit.invariants|length }} &mdash; {{ failing[0].label }}
-        </span>
-      {% else %}
-        <span class="badge badge-screened" id="pipeline-badge">PIPELINE VERIFIED ({{ audit.invariants|length }}/{{ audit.invariants|length }} checks)</span>
-      {% endif %}
-      <span class="badge badge-neutral">{{ "{:,}".format(audit.totals.get('demo_raw_rows', 0)) }} DEMO rows</span>
+        &nbsp;&bull;&nbsp; Scope: {{ audit.scope }} &bull; {{ "{:,}".format(audit.totals.get('demo_raw_rows', 0)) }} DEMO rows
+      </p>
     </div>
   </div>
 </section>
 
-<!-- Stage Totals Cards (parse stage = stored reports; case counts = live) -->
-<section class="stats-grid" id="stage-totals-grid">
-  <div class="glass-card stat-card">
-    <div class="stat-label">DEMO Rows</div>
-    <div class="stat-value stat-highlight-cyan">{{ "{:,}".format(audit.totals.get('demo_raw_rows', 0)) }}</div>
-    <div class="stat-subtext">Accepted: {{ "{:,}".format(audit.totals.get('demo_accepted_rows', 0)) }} &bull; Rejected: {{ "{:,}".format(audit.totals.get('demo_rejected_rows', 0)) }}</div>
-  </div>
+<!-- Stage Totals Cards -->
+<section class="ds-section" id="stage-totals-section">
+  <h2>Ingestion Stage Totals</h2>
+  <div class="ds-scorecard">
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">DEMO Rows</span>
+      <strong class="ds-scorecard__value">{{ "{:,}".format(audit.totals.get('demo_raw_rows', 0)) }}</strong>
+      <span class="ds-scorecard__sub">Accepted: {{ "{:,}".format(audit.totals.get('demo_accepted_rows', 0)) }} &bull; Rejected: {{ "{:,}".format(audit.totals.get('demo_rejected_rows', 0)) }}</span>
+    </div>
 
-  <div class="glass-card stat-card">
-    <div class="stat-label">DRUG Rows</div>
-    <div class="stat-value">{{ "{:,}".format(audit.totals.get('drug_raw_rows', 0)) }}</div>
-    <div class="stat-subtext">Accepted: {{ "{:,}".format(audit.totals.get('drug_accepted_rows', 0)) }} &bull; Duplicate rows: {{ "{:,}".format(audit.totals.get('duplicate_drug_rows', 0)) }}</div>
-  </div>
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">DRUG Rows</span>
+      <strong class="ds-scorecard__value">{{ "{:,}".format(audit.totals.get('drug_raw_rows', 0)) }}</strong>
+      <span class="ds-scorecard__sub">Accepted: {{ "{:,}".format(audit.totals.get('drug_accepted_rows', 0)) }} &bull; Duplicates: {{ "{:,}".format(audit.totals.get('duplicate_drug_rows', 0)) }}</span>
+    </div>
 
-  <div class="glass-card stat-card">
-    <div class="stat-label">REAC Event Rows</div>
-    <div class="stat-value">{{ "{:,}".format(audit.totals.get('reac_raw_rows', 0)) }}</div>
-    <div class="stat-subtext">Accepted: {{ "{:,}".format(audit.totals.get('reac_accepted_rows', 0)) }} &bull; Duplicate rows: {{ "{:,}".format(audit.totals.get('duplicate_event_rows', 0)) }}</div>
-  </div>
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">REAC Event Rows</span>
+      <strong class="ds-scorecard__value">{{ "{:,}".format(audit.totals.get('reac_raw_rows', 0)) }}</strong>
+      <span class="ds-scorecard__sub">Accepted: {{ "{:,}".format(audit.totals.get('reac_accepted_rows', 0)) }} &bull; Duplicates: {{ "{:,}".format(audit.totals.get('duplicate_event_rows', 0)) }}</span>
+    </div>
 
-  <div class="glass-card stat-card">
-    <div class="stat-label">Current Cases (live)</div>
-    <div class="stat-value stat-highlight-emerald">{{ "{:,}".format(audit.totals.get('cases_current', 0)) }}</div>
-    <div class="stat-subtext">Superseded versions kept: {{ "{:,}".format(audit.totals.get('cases_stale', 0)) }}</div>
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">Current Cases (live)</span>
+      <strong class="ds-scorecard__value">{{ "{:,}".format(audit.totals.get('cases_current', 0)) }}</strong>
+      <span class="ds-scorecard__sub">Superseded versions kept: {{ "{:,}".format(audit.totals.get('cases_stale', 0)) }}</span>
+    </div>
   </div>
 </section>
 
-<!-- Data Completeness (live from `cases` unless noted) -->
-<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:1.75rem; margin-bottom:2.5rem;">
-  <div class="glass-card">
-    <h2 style="font-family:var(--font-display); font-size:1.15rem; color:#fff; margin-bottom:1rem;">Demographic Completeness (live)</h2>
-    <div style="font-size:0.85rem; color:var(--text-secondary); line-height:1.8;">
-      <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-subtle); padding:0.4rem 0;">
-        <span>Age not recorded:</span>
-        <strong style="font-family:var(--font-mono); color:#fff;">{{ "{:,}".format(audit.totals.get('ages_missing', 0)) }} ({{ audit.totals.get('ages_missing_pct', 0) }}%)</strong>
+<!-- Data Completeness & Normalized Vocabulary -->
+<section class="ds-section" aria-labelledby="completeness-title">
+  <h2 id="completeness-title">Completeness &amp; Vocabulary Quality</h2>
+  <div class="ds-evidence">
+    <div class="ds-distro-card">
+      <h3>Demographic Completeness (live)</h3>
+      <div class="ds-distro-list">
+        <div class="ds-distro-row">
+          <div class="ds-distro-labels">
+            <span>Age not recorded:</span>
+            <strong>{{ "{:,}".format(audit.totals.get('ages_missing', 0)) }} ({{ audit.totals.get('ages_missing_pct', 0) }}%)</strong>
+          </div>
+        </div>
+        <div class="ds-distro-row">
+          <div class="ds-distro-labels">
+            <span>Age unparseable (stored reports):</span>
+            <strong>{{ "{:,}".format(audit.totals.get('ages_unparseable', 0)) }}</strong>
+          </div>
+        </div>
+        <div class="ds-distro-row">
+          <div class="ds-distro-labels">
+            <span>Sex not recorded:</span>
+            <strong>{{ "{:,}".format(audit.totals.get('sexes_missing', 0)) }} ({{ audit.totals.get('sexes_missing_pct', 0) }}%)</strong>
+          </div>
+        </div>
       </div>
-      <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-subtle); padding:0.4rem 0;">
-        <span>Age unparseable (stored reports):</span>
-        <strong style="font-family:var(--font-mono); color:#fff;">{{ "{:,}".format(audit.totals.get('ages_unparseable', 0)) }}</strong>
-      </div>
-      <div style="display:flex; justify-content:space-between; padding:0.4rem 0;">
-        <span>Sex not recorded:</span>
-        <strong style="font-family:var(--font-mono); color:#fff;">{{ "{:,}".format(audit.totals.get('sexes_missing', 0)) }} ({{ audit.totals.get('sexes_missing_pct', 0) }}%)</strong>
+    </div>
+
+    <div class="ds-distro-card">
+      <h3>Normalized Vocabulary (live)</h3>
+      <div class="ds-distro-list">
+        <div class="ds-distro-row">
+          <div class="ds-distro-labels">
+            <span>Distinct normalized drugs (all):</span>
+            <strong>{{ "{:,}".format(audit.totals.get('distinct_drugs', 0)) }}</strong>
+          </div>
+        </div>
+        <div class="ds-distro-row">
+          <div class="ds-distro-labels">
+            <span>Distinct normalized events (all):</span>
+            <strong>{{ "{:,}".format(audit.totals.get('distinct_events', 0)) }}</strong>
+          </div>
+        </div>
+        <div class="ds-distro-row">
+          <div class="ds-distro-labels">
+            <span>Orphan rows (drugs / events):</span>
+            {% set orph = audit.invariants | selectattr("key", "equalto", "no_orphan_rows") | list %}
+            <strong>{{ "{:,}".format(orph[0].measured if orph else 0) }} / 0</strong>
+          </div>
+        </div>
       </div>
     </div>
   </div>
+</section>
 
-  <div class="glass-card">
-    <h2 style="font-family:var(--font-display); font-size:1.15rem; color:#fff; margin-bottom:1rem;">Normalized Vocabulary (live)</h2>
-    <div style="font-size:0.85rem; color:var(--text-secondary); line-height:1.8;">
-      <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-subtle); padding:0.4rem 0;">
-        <span>Distinct normalized drugs (all):</span>
-        <strong style="font-family:var(--font-mono); color:var(--cyan-400);">{{ "{:,}".format(audit.totals.get('distinct_drugs', 0)) }}</strong>
-      </div>
-      <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border-subtle); padding:0.4rem 0;">
-        <span>Distinct normalized events (all):</span>
-        <strong style="font-family:var(--font-mono); color:#fff;">{{ "{:,}".format(audit.totals.get('distinct_events', 0)) }}</strong>
-      </div>
-      <div style="display:flex; justify-content:space-between; padding:0.4rem 0;">
-        <span>Orphan rows (drugs / events):</span>
-        {% set orph = audit.invariants | selectattr("key", "equalto", "no_orphan_rows") | list %}
-        <strong style="font-family:var(--font-mono); color:#fff;">
-          {{ "{:,}".format(orph[0].measured if orph else 0) }} / 0
-        </strong>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Invariants: computed, never decorative -->
-<section class="glass-card" id="invariants-card" style="margin-bottom:2rem;">
-  <h2 style="font-family:var(--font-display); font-size:1.25rem; color:#fff; margin-bottom:0.4rem;">Invariants</h2>
-  <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
-    Measured right now against the live database. Green only when every check passes.
+<!-- Invariants Checklist -->
+<section class="ds-section" id="invariants-section">
+  <h2>Automated Pipeline Invariants</h2>
+  <p class="ds-prose">
+    Measured directly against the live PostgreSQL tables. Verified green only when every consistency invariant holds.
   </p>
-  <div class="table-container">
-    <table class="data-table">
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <caption>Ground truth invariant verification checks</caption>
       <thead>
         <tr>
-          <th style="width:3rem;">Check</th>
-          <th>Invariant</th>
-          <th style="text-align:right;">Measured</th>
-          <th style="text-align:right;">Expected</th>
+          <th scope="col" style="width:3rem;">Check</th>
+          <th scope="col">Invariant Name</th>
+          <th scope="col" class="num">Measured</th>
+          <th scope="col" class="num">Expected</th>
         </tr>
       </thead>
       <tbody>
         {% for inv in audit.invariants %}
         <tr>
-          <td style="font-weight:700; color:{{ '#10b981' if inv.ok else '#ef4444' }};">{{ "&check;"|safe if inv.ok else "&cross;"|safe }}</td>
-          <td>{{ inv.label }} <span style="color:var(--text-muted); font-family:var(--font-mono); font-size:0.75rem;">({{ inv.key }})</span></td>
-          <td class="code-cell" style="text-align:right;">{{ "{:,}".format(inv.measured) if inv.measured is number else inv.measured }}</td>
-          <td class="code-cell" style="text-align:right;">{{ "{:,}".format(inv.expected) if inv.expected is number else inv.expected }}</td>
+          <td>
+            {% if inv.ok %}
+              <span class="ds-check ds-check--pass" aria-label="Passed">&#10003;</span>
+            {% else %}
+              <span class="ds-check ds-check--fail" aria-label="Failed">&#10007;</span>
+            {% endif %}
+          </td>
+          <td>
+            <strong>{{ inv.label }}</strong>
+            <span class="ds-meta" style="margin:0; font-family:var(--font-mono);">({{ inv.key }})</span>
+          </td>
+          <td class="num">{{ "{:,}".format(inv.measured) if inv.measured is number else inv.measured }}</td>
+          <td class="num">{{ "{:,}".format(inv.expected) if inv.expected is number else inv.expected }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -152,35 +190,36 @@
   </div>
 </section>
 
-<!-- Per-Quarter Breakdown (live, every loaded quarter) -->
-<section class="glass-card" id="per-quarter-card" style="margin-bottom:2rem;">
-  <h2 style="font-family:var(--font-display); font-size:1.25rem; color:#fff; margin-bottom:0.4rem;">Per-Quarter Breakdown (live)</h2>
-  <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:1rem;">
-    Row counts and demographic completeness measured against <code>cases</code> for every loaded quarter &mdash; not just the latest run.
+<!-- Per-Quarter Breakdown Table -->
+<section class="ds-section" id="per-quarter-section">
+  <h2>Per-Quarter Breakdown</h2>
+  <p class="ds-prose">
+    Row counts and demographic completeness measured against <code>cases</code> for every loaded quarter.
   </p>
-  <div class="table-container">
-    <table class="data-table">
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <caption>Loaded quarters case counts and completeness metrics</caption>
       <thead>
         <tr>
-          <th>Quarter</th>
-          <th style="text-align:right;">Case rows</th>
-          <th style="text-align:right;">Current versions</th>
-          <th style="text-align:right;">Age missing</th>
-          <th style="text-align:right;">Age missing %</th>
-          <th style="text-align:right;">Sex missing</th>
-          <th style="text-align:right;">Sex missing %</th>
+          <th scope="col">Quarter</th>
+          <th scope="col" class="num">Case rows</th>
+          <th scope="col" class="num">Current versions</th>
+          <th scope="col" class="num">Age missing</th>
+          <th scope="col" class="num">Age missing %</th>
+          <th scope="col" class="num">Sex missing</th>
+          <th scope="col" class="num">Sex missing %</th>
         </tr>
       </thead>
       <tbody>
         {% for q in audit.quarters %}
         <tr>
-          <td style="font-weight:600; color:#fff;">{{ q.quarter }}</td>
-          <td class="code-cell" style="text-align:right;">{{ "{:,}".format(q.case_rows) }}</td>
-          <td class="code-cell" style="text-align:right;">{{ "{:,}".format(q.current_versions) }}</td>
-          <td class="code-cell" style="text-align:right;">{{ "{:,}".format(q.age_missing) }}</td>
-          <td class="code-cell" style="text-align:right;">{{ q.age_missing_pct }}%</td>
-          <td class="code-cell" style="text-align:right;">{{ "{:,}".format(q.sex_missing) }}</td>
-          <td class="code-cell" style="text-align:right;">{{ q.sex_missing_pct }}%</td>
+          <td><strong>{{ q.quarter }}</strong></td>
+          <td class="num">{{ "{:,}".format(q.case_rows) }}</td>
+          <td class="num">{{ "{:,}".format(q.current_versions) }}</td>
+          <td class="num">{{ "{:,}".format(q.age_missing) }}</td>
+          <td class="num">{{ q.age_missing_pct }}%</td>
+          <td class="num">{{ "{:,}".format(q.sex_missing) }}</td>
+          <td class="num">{{ q.sex_missing_pct }}%</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -188,20 +227,23 @@
   </div>
 </section>
 
-<!-- Notes / coverage caveats -->
-<section class="glass-card" id="audit-notes" style="margin-bottom:2rem;">
-  <h2 style="font-family:var(--font-display); font-size:1.15rem; color:#fff; margin-bottom:0.75rem;">Notes</h2>
-  <ul style="font-size:0.85rem; color:var(--text-secondary); line-height:1.7; padding-left:1.2rem;">
+<!-- Audit Notes -->
+{% if audit.notes %}
+<section class="ds-section" id="audit-notes">
+  <h2>Notes &amp; Coverage Caveats</h2>
+  <ul class="ds-dossier-list">
     {% for note in audit.notes %}
     <li>{{ note }}</li>
     {% endfor %}
   </ul>
 </section>
+{% endif %}
+
 {% else %}
-<div class="glass-card" style="text-align:center; padding:3rem;">
-  <p style="color:var(--text-muted); font-size:1rem;">
-    No ingestion quality report yet. Run the ingestion pipeline to generate the first measured quality audit report.
-  </p>
+<div class="ds-state">
+  <p class="ds-state__kicker">Audit Uninitialized</p>
+  <p class="ds-state__title">No ingestion quality report yet</p>
+  <p class="ds-state__body">Run the ingestion pipeline to generate the first measured quality audit report.</p>
 </div>
 {% endif %}
 {% endblock %}

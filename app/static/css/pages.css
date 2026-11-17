@@ -635,8 +635,666 @@
   overflow-x: auto;
 }
 
-/* The palette is closed with the hidden attribute, and an author `display`
-   rule outranks the UA sheet's [hidden] rule, so it needs this guard. */
+
+/* ==========================================================================
+   PharmaSignal — Command Palette, AI Investigation Dossier & Polish
+   ========================================================================== */
+
+/* --- Masthead extras ---------------------------------------------------- */
+.ds-masthead__brand-group {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.ds-masthead__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.ds-command-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: 0.35rem 0.65rem;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ds-command-trigger:hover {
+  border-color: var(--rule-2);
+  color: var(--ink);
+  background: var(--paper-3);
+}
+
+.ds-command-trigger__label {
+  display: inline-block;
+}
+
+.ds-kbd, kbd {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: 3px;
+  padding: 0.1rem 0.35rem;
+  color: var(--ink-2);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
+}
+
+/* --- Command Palette Modal ---------------------------------------------- */
+.ds-command-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+}
+
+/* the hidden attribute is how the palette is closed, and `display: flex`
+   above outranks the UA sheet's [hidden] rule without this guard */
 .ds-command-dialog[hidden] {
   display: none;
+}
+
+.ds-command-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.ds-command-box {
+  position: relative;
+  width: 100%;
+  max-width: 580px;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-3);
+  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+  margin-inline: 1rem;
+}
+
+.ds-command-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-command-search-icon {
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.ds-command-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  color: var(--ink);
+  outline: none;
+}
+
+.ds-command-input::placeholder {
+  color: var(--ink-3);
+}
+
+.ds-command-esc {
+  flex-shrink: 0;
+}
+
+.ds-command-results {
+  overflow-y: auto;
+  padding: var(--s-2);
+  max-height: 48vh;
+}
+
+.ds-command-category {
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: var(--weight-bold);
+  color: var(--ink-3);
+  padding: var(--s-2) var(--s-3) var(--s-1);
+}
+
+.ds-command-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 0.6rem var(--s-3);
+  border-radius: var(--r-2);
+  text-decoration: none;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.ds-command-item:hover,
+.ds-command-item.is-selected {
+  background: var(--paper-2);
+  text-decoration: none;
+}
+
+.ds-command-item__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ds-command-item__title {
+  font-weight: 600;
+  font-size: 0.925rem;
+}
+
+.ds-command-item__sub {
+  font-size: 0.775rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-command-tag {
+  font-size: 0.675rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--r-1);
+  border: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+
+.ds-tag--drug {
+  background: var(--paper-2);
+  color: var(--link);
+  border-color: var(--link-underline);
+}
+
+.ds-tag--reaction {
+  background: var(--paper-2);
+  color: var(--v-review-ink);
+  border-color: var(--v-review);
+}
+
+.ds-tag--page {
+  background: var(--paper-2);
+  color: var(--ink-2);
+}
+
+.ds-command-empty,
+.ds-command-loading {
+  padding: var(--s-6) var(--s-4);
+  text-align: center;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.ds-command-footer {
+  display: flex;
+  gap: var(--s-4);
+  padding: var(--s-2) var(--s-4);
+  background: var(--paper-2);
+  border-top: 1px solid var(--rule);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+/* --- AI Investigation & Verification Dossier ----------------------------- */
+.ds-investigation-section {
+  margin-top: var(--s-7);
+}
+
+.ds-investigation {
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-3);
+  padding: var(--s-6);
+  position: relative;
+  overflow: hidden;
+}
+
+.ds-investigation::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--link), var(--v-consistent));
+}
+
+.ds-investigation__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--s-5);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-5);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: var(--s-5);
+}
+
+.ds-investigation__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h2);
+  margin: 0 0 var(--s-2);
+}
+
+.ds-investigation__desc {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: 60ch;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ds-investigation__actions {
+  display: flex;
+  gap: var(--s-3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ds-select {
+  font-family: var(--font-sans);
+  font-size: var(--fs-small);
+  color: var(--ink);
+  background: var(--paper-2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-2);
+  padding: 0.45rem 0.85rem;
+  outline: none;
+}
+
+.ds-btn--primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+.ds-btn--primary:hover {
+  background: var(--ink-2);
+  color: var(--paper);
+  border-color: var(--ink-2);
+}
+
+.ds-btn--sm {
+  font-size: var(--fs-meta);
+  padding: 0.25rem 0.55rem;
+}
+
+/* Idle Cards */
+.ds-investigation-idle__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-4);
+}
+
+.ds-idle-card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-4);
+}
+
+.ds-idle-card__num {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-3);
+  margin-bottom: var(--s-1);
+}
+
+.ds-idle-card strong {
+  display: block;
+  font-size: 0.95rem;
+  margin-bottom: var(--s-1);
+}
+
+.ds-idle-card p {
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Progress Stepper */
+.ds-investigation-progress {
+  padding: var(--s-4) 0;
+}
+
+.ds-investigation-progress__header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
+}
+
+.ds-investigation-spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--rule);
+  border-top-color: var(--link);
+  border-radius: 50%;
+  animation: ds-spin 0.8s linear infinite;
+}
+
+@keyframes ds-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ds-investigation-stepper {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s-4);
+}
+
+.ds-step {
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  opacity: 0.5;
+  transition: opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.ds-step.is-active {
+  opacity: 1;
+  border-color: var(--link);
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--link);
+}
+
+.ds-step.is-complete {
+  opacity: 0.95;
+  border-color: var(--v-consistent);
+}
+
+.ds-step.is-complete .ds-step__num {
+  background: var(--v-consistent-bg);
+  color: var(--v-consistent-ink);
+  border-color: var(--v-consistent);
+}
+
+.ds-step__num {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ds-step__content {
+  display: flex;
+  flex-direction: column;
+}
+
+.ds-step__title {
+  font-size: 0.825rem;
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.ds-step__desc {
+  font-size: 0.7rem;
+  color: var(--ink-2);
+  line-height: 1.35;
+}
+
+/* Dossier Results View */
+.ds-dossier {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.ds-dossier__banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-5);
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+  flex-wrap: wrap;
+}
+
+.ds-dossier__banner--consistent {
+  border-color: var(--v-consistent);
+  background: var(--v-consistent-bg);
+}
+
+.ds-dossier__banner--review {
+  border-color: var(--v-review);
+  background: var(--v-review-bg);
+}
+
+.ds-dossier__headline {
+  flex: 1;
+}
+
+.ds-trace-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--r-1);
+}
+
+.ds-trace-arrow {
+  color: var(--ink-3);
+  font-size: 0.8rem;
+}
+
+.ds-scorecard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--s-4);
+}
+
+.ds-scorecard__card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-4);
+}
+
+.ds-scorecard__label {
+  display: block;
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: var(--weight-bold);
+  color: var(--ink-2);
+  margin-bottom: var(--s-1);
+}
+
+.ds-scorecard__value {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: var(--s-1);
+}
+
+.ds-scorecard__sub {
+  display: block;
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+/* A gate that failed has to be visible, not just readable. */
+.ds-scorecard__card--fail {
+  border-color: var(--v-artifact-ink);
+}
+
+.ds-scorecard__card--fail .ds-scorecard__value {
+  color: var(--v-artifact-ink);
+}
+
+.ds-dossier__subheading {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  margin: 0 0 var(--s-3);
+}
+
+.ds-dossier-list {
+  padding-left: 1.25rem;
+  margin: var(--s-2) 0;
+  line-height: 1.6;
+}
+
+.ds-citations-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.ds-citation-card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--link);
+  border-radius: var(--r-2);
+  padding: var(--s-3) var(--s-4);
+}
+
+.ds-citation-card__header {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-meta);
+  margin-bottom: var(--s-2);
+}
+
+.ds-citation-card__badge {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.ds-citation-card__status {
+  color: var(--v-consistent-ink);
+  font-weight: 600;
+}
+
+.ds-citation-card__quote {
+  font-style: italic;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.ds-dossier__raw-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--s-2);
+}
+
+/* --- Demographics & Distribution Bars ----------------------------------- */
+.ds-distro-card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-5);
+}
+
+.ds-distro-card h3 {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  margin: 0 0 var(--s-4);
+}
+
+.ds-distro-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.ds-distro-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ds-distro-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-small);
+}
+
+.ds-distro-name {
+  color: var(--ink);
+}
+
+.ds-distro-count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+.ds-distro-bar-track {
+  width: 100%;
+  height: 6px;
+  background: var(--rule);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.ds-distro-bar-fill {
+  height: 100%;
+  background: var(--link);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.ds-distro-bar-fill--alt {
+  background: var(--v-consistent);
+}
+
+.ds-tag--subtle {
+  background: var(--paper-2);
+  color: var(--ink-2);
+  border: 1px solid var(--rule);
+  font-size: 0.675rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--r-1);
 }
