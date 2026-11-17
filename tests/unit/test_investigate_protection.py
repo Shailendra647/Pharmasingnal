@@ -59,7 +59,7 @@ def client():
 def _call(client, headers=None, **kwargs):
     """Hit the route with the workflow stubbed out."""
     conn = MagicMock()
-    with patch("app.repositories.loader.connect", return_value=conn), \
+    with patch("app.repositories.pool.get_pooled_connection", return_value=conn), \
          patch("app.agents.investigation.InvestigationWorkflow.run",
                return_value=FAKE_REPORT):
         return client.get(f"/api/investigate?drug={DRUG}&event={EVENT}",
@@ -129,7 +129,7 @@ def test_valid_token_reaches_the_workflow(client):
 
 def test_token_may_travel_in_the_query_string(client):
     token = mint_pair_token(DRUG, EVENT)
-    with patch("app.repositories.loader.connect"), \
+    with patch("app.repositories.pool.get_pooled_connection"), \
          patch("app.agents.investigation.InvestigationWorkflow.run",
                return_value=FAKE_REPORT):
         res = client.get(
@@ -177,7 +177,7 @@ def test_saturated_service_returns_503_instead_of_queueing(client, monkeypatch):
 def test_the_slot_is_released_even_when_the_workflow_fails(client, monkeypatch):
     guard = ConcurrencyGuard(limit=1)
     monkeypatch.setattr(protection, "_guard", guard)
-    with patch("app.repositories.loader.connect",
+    with patch("app.repositories.pool.get_pooled_connection",
                side_effect=RuntimeError("db down")):
         res = client.get(
             f"/api/investigate?drug={DRUG}&event={EVENT}",

@@ -5,15 +5,18 @@ drug/event profiles, and dashboard statistics.
 """
 from __future__ import annotations
 
+from collections import Counter
 import math
 from typing import Any
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
+from app.repositories.pool import get_pooled_connection
+
 
 def connect(database_url: str):
-    return psycopg2.connect(database_url, connect_timeout=10)
+    return get_pooled_connection(database_url, connect_timeout=10)
 
 
 SIGNAL_SORTS = {
@@ -144,8 +147,6 @@ def list_signals(
     }
 
 
-
-
 def export_signals(conn, *, drug: str | None = None, event: str | None = None,
                    mode: str = "all", screened_only: bool = False,
                    prr_screen: bool | None = None,
@@ -241,75 +242,73 @@ def get_signal_by_id(conn, signal_id: int) -> dict[str, Any] | None:
     return res
 
 
+def _classify_age(a: float | None) -> str:
+    """Categorize patient age in years into standard demographic buckets."""
+    if a is None:
+        return "Unknown"
+    if a < 18:
+        return "<18 Pediatric"
+    if a <= 44:
+        return "18-44 Adult"
+    if a <= 64:
+        return "45-64 Middle"
+    return "65+ Senior"
+
+
 def get_drug_profile(conn, drug: str) -> dict[str, Any] | None:
     """Comprehensive drug safety profile with demographics, top signals, and roles."""
     drug_upper = drug.strip().upper()
+    with conn.cursor() as cur:
+        # Fetch case data in a single joined scan
+        cur.execute(
+            """
+            SELECT cd.primaryid,
+                   COALESCE(cd.role, 'UNKNOWN') AS role,
+                   COALESCE(c.sex, 'UNKNOWN') AS sex,
+                   c.age_years,
+                   c.source_quarter
+            FROM case_drugs cd
+            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
+            WHERE cd.drug_normalized = %s
+            """,
+            (drug_upper,),
+        )
+        rows = cur.fetchall()
+
+    if not rows:
+        return None
+
+    cases_set: set[Any] = set()
+    role_cases: dict[str, set[Any]] = {}
+    sex_counts: Counter[str] = Counter()
+    age_counts: Counter[str] = Counter()
+    quarter_cases: dict[str, set[Any]] = {}
+    seen_demographics: set[Any] = set()
+
+    for pid, role, sex, age, quarter in rows:
+        cases_set.add(pid)
+        role_cases.setdefault(role, set()).add(pid)
+        quarter_cases.setdefault(quarter, set()).add(pid)
+        if pid not in seen_demographics:
+            seen_demographics.add(pid)
+            sex_counts[sex] += 1
+            age_counts[_classify_age(age)] += 1
+
+    total_cases = len(cases_set)
+    roles = [
+        {"role": r, "cases": len(pids)}
+        for r, pids in sorted(role_cases.items(), key=lambda x: x[1], reverse=True)
+    ]
+    sex_distribution = [{"sex": s, "cases": c} for s, c in sex_counts.most_common()]
+    age_distribution = [
+        {"age_group": a, "cases": c} for a, c in age_counts.most_common()
+    ]
+    quarterly_trend = [
+        {"quarter": q, "cases": len(pids)}
+        for q, pids in sorted(quarter_cases.items(), key=lambda x: str(x[0]))
+    ]
+
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        # Check if drug exists in cases
-        cur.execute(
-            """
-            SELECT COUNT(DISTINCT c.primaryid) AS total_cases,
-                   COUNT(DISTINCT cd.role) AS distinct_roles
-            FROM case_drugs cd
-            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
-            WHERE cd.drug_normalized = %s
-            """,
-            (drug_upper,),
-        )
-        base = cur.fetchone()
-        if not base or base["total_cases"] == 0:
-            return None
-
-        total_cases = base["total_cases"]
-
-        # Role breakdown
-        cur.execute(
-            """
-            SELECT COALESCE(cd.role, 'UNKNOWN') AS role, COUNT(DISTINCT cd.primaryid) AS cases
-            FROM case_drugs cd
-            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
-            WHERE cd.drug_normalized = %s
-            GROUP BY 1 ORDER BY 2 DESC
-            """,
-            (drug_upper,),
-        )
-        roles = [dict(r) for r in cur.fetchall()]
-
-        # Demographics: Sex
-        cur.execute(
-            """
-            SELECT COALESCE(c.sex, 'UNKNOWN') AS sex, COUNT(*) AS cases
-            FROM case_drugs cd
-            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
-            WHERE cd.drug_normalized = %s
-            GROUP BY 1 ORDER BY 2 DESC
-            """,
-            (drug_upper,),
-        )
-        sex_distribution = [dict(r) for r in cur.fetchall()]
-
-        # Demographics: Age groups
-        cur.execute(
-            """
-            SELECT
-                CASE
-                    WHEN c.age_years IS NULL THEN 'Unknown'
-                    WHEN c.age_years < 18 THEN '<18 Pediatric'
-                    WHEN c.age_years BETWEEN 18 AND 44 THEN '18-44 Adult'
-                    WHEN c.age_years BETWEEN 45 AND 64 THEN '45-64 Middle'
-                    ELSE '65+ Senior'
-                END AS age_group,
-                COUNT(*) AS cases
-            FROM case_drugs cd
-            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
-            WHERE cd.drug_normalized = %s
-            GROUP BY 1
-            ORDER BY cases DESC
-            """,
-            (drug_upper,),
-        )
-        age_distribution = [dict(r) for r in cur.fetchall()]
-
         # Top adverse reactions from signal_scores
         cur.execute(
             """
@@ -335,19 +334,6 @@ def get_drug_profile(conn, drug: str) -> dict[str, Any] | None:
         )
         screened_count = cur.fetchone()["screened_count"]
 
-        # Reporting quarterly trend
-        cur.execute(
-            """
-            SELECT c.source_quarter AS quarter, COUNT(DISTINCT cd.primaryid) AS cases
-            FROM case_drugs cd
-            JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
-            WHERE cd.drug_normalized = %s
-            GROUP BY 1 ORDER BY 1 ASC
-            """,
-            (drug_upper,),
-        )
-        quarterly_trend = [dict(r) for r in cur.fetchall()]
-
     return {
         "drug": drug_upper,
         "total_cases": total_cases,
@@ -363,58 +349,50 @@ def get_drug_profile(conn, drug: str) -> dict[str, Any] | None:
 def get_event_profile(conn, event: str) -> dict[str, Any] | None:
     """Comprehensive adverse event profile with demographics and top implicated drugs."""
     event_upper = event.strip().upper()
+    with conn.cursor() as cur:
+        # Fetch event cases in a single joined scan
+        cur.execute(
+            """
+            SELECT ce.primaryid,
+                   COALESCE(c.sex, 'UNKNOWN') AS sex,
+                   c.age_years,
+                   c.source_quarter
+            FROM case_events ce
+            JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
+            WHERE ce.event_term = %s
+            """,
+            (event_upper,),
+        )
+        rows = cur.fetchall()
+
+    if not rows:
+        return None
+
+    cases_set: set[Any] = set()
+    sex_counts: Counter[str] = Counter()
+    age_counts: Counter[str] = Counter()
+    quarter_cases: dict[str, set[Any]] = {}
+    seen_demographics: set[Any] = set()
+
+    for pid, sex, age, quarter in rows:
+        cases_set.add(pid)
+        quarter_cases.setdefault(quarter, set()).add(pid)
+        if pid not in seen_demographics:
+            seen_demographics.add(pid)
+            sex_counts[sex] += 1
+            age_counts[_classify_age(age)] += 1
+
+    total_cases = len(cases_set)
+    sex_distribution = [{"sex": s, "cases": c} for s, c in sex_counts.most_common()]
+    age_distribution = [
+        {"age_group": a, "cases": c} for a, c in age_counts.most_common()
+    ]
+    quarterly_trend = [
+        {"quarter": q, "cases": len(pids)}
+        for q, pids in sorted(quarter_cases.items(), key=lambda x: str(x[0]))
+    ]
+
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        # Check if event exists
-        cur.execute(
-            """
-            SELECT COUNT(DISTINCT c.primaryid) AS total_cases
-            FROM case_events ce
-            JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
-            WHERE ce.event_term = %s
-            """,
-            (event_upper,),
-        )
-        base = cur.fetchone()
-        if not base or base["total_cases"] == 0:
-            return None
-
-        total_cases = base["total_cases"]
-
-        # Demographics: Sex
-        cur.execute(
-            """
-            SELECT COALESCE(c.sex, 'UNKNOWN') AS sex, COUNT(*) AS cases
-            FROM case_events ce
-            JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
-            WHERE ce.event_term = %s
-            GROUP BY 1 ORDER BY 2 DESC
-            """,
-            (event_upper,),
-        )
-        sex_distribution = [dict(r) for r in cur.fetchall()]
-
-        # Demographics: Age groups
-        cur.execute(
-            """
-            SELECT
-                CASE
-                    WHEN c.age_years IS NULL THEN 'Unknown'
-                    WHEN c.age_years < 18 THEN '<18 Pediatric'
-                    WHEN c.age_years BETWEEN 18 AND 44 THEN '18-44 Adult'
-                    WHEN c.age_years BETWEEN 45 AND 64 THEN '45-64 Middle'
-                    ELSE '65+ Senior'
-                END AS age_group,
-                COUNT(*) AS cases
-            FROM case_events ce
-            JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
-            WHERE ce.event_term = %s
-            GROUP BY 1
-            ORDER BY cases DESC
-            """,
-            (event_upper,),
-        )
-        age_distribution = [dict(r) for r in cur.fetchall()]
-
         # Top implicated drugs from signal_scores
         cur.execute(
             """
@@ -428,19 +406,6 @@ def get_event_profile(conn, event: str) -> dict[str, Any] | None:
             (event_upper,),
         )
         top_drugs = [dict(r) for r in cur.fetchall()]
-
-        # Quarterly event volume
-        cur.execute(
-            """
-            SELECT c.source_quarter AS quarter, COUNT(DISTINCT ce.primaryid) AS cases
-            FROM case_events ce
-            JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
-            WHERE ce.event_term = %s
-            GROUP BY 1 ORDER BY 1 ASC
-            """,
-            (event_upper,),
-        )
-        quarterly_trend = [dict(r) for r in cur.fetchall()]
 
     return {
         "event": event_upper,
@@ -587,6 +552,24 @@ def search_drugs(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
             FROM signal_scores
             WHERE drug ILIKE %s AND period = 'all' AND NOT primary_suspect_mode
             GROUP BY drug
+            ORDER BY max_cases DESC
+            LIMIT %s
+            """,
+            (f"%{q_clean}%", max(1, min(50, limit))),
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def search_events(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
+    """Autocomplete search for adverse event terms."""
+    q_clean = query.strip().upper()
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            """
+            SELECT event, COUNT(*) AS signal_count, MAX(a) AS max_cases
+            FROM signal_scores
+            WHERE event ILIKE %s AND period = 'all' AND NOT primary_suspect_mode
+            GROUP BY event
             ORDER BY max_cases DESC
             LIMIT %s
             """,

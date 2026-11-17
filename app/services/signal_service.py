@@ -6,6 +6,8 @@ and dashboard statistics.
 from __future__ import annotations
 
 import threading
+import time
+from copy import deepcopy
 from typing import Any
 
 from app.config import settings
@@ -18,6 +20,74 @@ SCIENTIFIC_DISCLAIMER = (
     "Signal detection indicates statistical disproportionality in voluntary reporting, "
     "not causality, incidence rates, or clinical risk probability."
 )
+
+_CACHE_TTL_SECONDS = 300  # 5 minutes
+_MAX_CACHE_ENTRIES = 200
+
+
+class ProfileCache:
+    """Thread-safe LRU cache with time-to-live expiration (spec §46, Phase 2)."""
+
+    def __init__(self, max_entries: int = _MAX_CACHE_ENTRIES, ttl_seconds: float = _CACHE_TTL_SECONDS) -> None:
+        self.max_entries = max_entries
+        self.ttl_seconds = ttl_seconds
+        self._cache: dict[tuple[str, str], tuple[float, dict[str, Any], int]] = {}
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple[str, str]) -> tuple[dict[str, Any], int] | None:
+        now = time.time()
+        with self._lock:
+            if key not in self._cache:
+                return None
+            ts, payload, status = self._cache[key]
+            if now - ts >= self.ttl_seconds:
+                del self._cache[key]
+                return None
+            val = self._cache.pop(key)
+            self._cache[key] = val
+            return deepcopy(payload), status
+
+    def set(self, key: tuple[str, str], payload: dict[str, Any], status: int) -> None:
+        now = time.time()
+        with self._lock:
+            if key in self._cache:
+                del self._cache[key]
+            elif len(self._cache) >= self.max_entries:
+                # 1. Prune expired entries first
+                expired = [k for k, (ts, _, _) in self._cache.items() if now - ts >= self.ttl_seconds]
+                for k in expired:
+                    del self._cache[k]
+                # 2. If still at capacity, evict oldest entry (LRU)
+                while len(self._cache) >= self.max_entries:
+                    oldest_key = next(iter(self._cache))
+                    del self._cache[oldest_key]
+            self._cache[key] = (now, deepcopy(payload), status)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cache.clear()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._cache)
+
+    def __contains__(self, key: tuple[str, str]) -> bool:
+        with self._lock:
+            return key in self._cache
+
+    def __getitem__(self, key: tuple[str, str]) -> tuple[float, dict[str, Any], int]:
+        with self._lock:
+            return self._cache[key]
+
+
+_DRUG_PROFILE_CACHE = ProfileCache()
+_EVENT_PROFILE_CACHE = ProfileCache()
+
+
+def clear_profile_caches() -> None:
+    """Clear in-memory profile caches."""
+    _DRUG_PROFILE_CACHE.clear()
+    _EVENT_PROFILE_CACHE.clear()
 
 
 class SignalService:
@@ -160,17 +230,27 @@ class SignalService:
         if not drug or not drug.strip():
             return {"status": "error", "message": "Drug name cannot be empty"}, 400
 
+        drug_clean = drug.strip()
+        cache_key = (self.database_url, drug_clean.upper())
+        cached = _DRUG_PROFILE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
         conn = repo.connect(self.database_url)
         try:
-            data = repo.get_drug_profile(conn, drug.strip())
+            data = repo.get_drug_profile(conn, drug_clean)
             if not data:
-                return {
+                res = {
                     "status": "error",
-                    "message": f"No adverse event data found for drug '{drug.strip().upper()}'"
+                    "message": f"No adverse event data found for drug '{drug_clean.upper()}'",
                 }, 404
-            data["status"] = "ok"
-            data["scientific_disclaimer"] = SCIENTIFIC_DISCLAIMER
-            return data, 200
+            else:
+                data["status"] = "ok"
+                data["scientific_disclaimer"] = SCIENTIFIC_DISCLAIMER
+                res = data, 200
+
+            _DRUG_PROFILE_CACHE.set(cache_key, res[0], res[1])
+            return res
         finally:
             conn.close()
 
@@ -179,17 +259,27 @@ class SignalService:
         if not event or not event.strip():
             return {"status": "error", "message": "Event term cannot be empty"}, 400
 
+        event_clean = event.strip()
+        cache_key = (self.database_url, event_clean.upper())
+        cached = _EVENT_PROFILE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
         conn = repo.connect(self.database_url)
         try:
-            data = repo.get_event_profile(conn, event.strip())
+            data = repo.get_event_profile(conn, event_clean)
             if not data:
-                return {
+                res = {
                     "status": "error",
-                    "message": f"No adverse event reports found for term '{event.strip().upper()}'"
+                    "message": f"No adverse event reports found for term '{event_clean.upper()}'",
                 }, 404
-            data["status"] = "ok"
-            data["scientific_disclaimer"] = SCIENTIFIC_DISCLAIMER
-            return data, 200
+            else:
+                data["status"] = "ok"
+                data["scientific_disclaimer"] = SCIENTIFIC_DISCLAIMER
+                res = data, 200
+
+            _EVENT_PROFILE_CACHE.set(cache_key, res[0], res[1])
+            return res
         finally:
             conn.close()
 

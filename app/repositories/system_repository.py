@@ -5,9 +5,11 @@ import json
 
 import psycopg2
 
+from app.repositories.pool import get_pooled_connection
+
 
 def connect(database_url: str):
-    return psycopg2.connect(database_url, connect_timeout=5)
+    return get_pooled_connection(database_url, connect_timeout=5)
 
 
 def check_database(database_url: str) -> tuple[bool, str | None]:

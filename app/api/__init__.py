@@ -216,10 +216,10 @@ def api_investigate():
         }), 503, {"Retry-After": "5"})
 
     from app.agents.investigation import InvestigationWorkflow
-    from app.repositories import loader
+    from app.repositories import pool
 
     try:
-        conn = loader.connect(current_app.config["DATABASE_URL"])
+        conn = pool.get_pooled_connection(current_app.config["DATABASE_URL"])
         try:
             workflow = InvestigationWorkflow(conn=conn)
             report = workflow.run(
