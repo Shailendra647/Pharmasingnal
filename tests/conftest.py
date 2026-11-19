@@ -91,7 +91,9 @@ def test_db_url() -> str:
             for table in ("case_events", "case_drugs", "outcomes", "cases",
                           "signal_scores", "doc_chunks", "eval_results",
                           "eval_questions", "data_quality_reports",
-                          "ingest_runs", "refresh_jobs"):
+                          "ingest_runs", "refresh_jobs",
+                          "investigation_dossier_copies",
+                          "label_products"):
                 cur.execute(f"TRUNCATE {table} RESTART IDENTITY CASCADE")
         conn.close()
     except psycopg2.OperationalError as exc:

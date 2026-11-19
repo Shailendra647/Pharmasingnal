@@ -421,7 +421,10 @@ class InvestigationWorkflow:
             "evidence": {
                 "retrieved_chunks_count": len(state.retrieved_chunks),
                 "citations_count": len(state.citations),
-                "sections_searched": list({
+                # Sorted: a persisted copy's identity includes a hash of this
+                # report, so the same inputs have to produce the same text —
+                # and therefore the same permalink — in any process.
+                "sections_searched": sorted({
                     c.get("section") or "UNKNOWN"
                     for c in state.retrieved_chunks
                     if isinstance(c, dict)

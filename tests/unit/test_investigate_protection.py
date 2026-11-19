@@ -22,6 +22,7 @@ from app.api.protection import (
     verify_pair_token,
 )
 from app.config import settings
+from app.services.investigation_service import Dossier
 
 DRUG, EVENT = "ATORVASTATIN", "RHABDOMYOLYSIS"
 FAKE_REPORT = {"drug": DRUG, "event": EVENT, "status": "VERIFIED"}
@@ -172,6 +173,35 @@ def test_saturated_service_returns_503_instead_of_queueing(client, monkeypatch):
         guard.release()
     assert res.status_code == 503
     assert res.headers["Retry-After"] == "5"
+
+
+def test_a_stored_dossier_costs_neither_a_token_nor_a_slot(client, monkeypatch):
+    """A precomputed dossier is answered before both limits.
+
+    The panel runs on every page view; the answer was computed at ingest, so
+    the request must not spend a rate-limit token (burst is 1 here) or an
+    in-flight slot (the only one is already taken).
+    """
+    guard = ConcurrencyGuard(limit=1)
+    monkeypatch.setattr(protection, "_guard", guard)
+    protection._limiter = RateLimiter(per_minute=1, burst=1)
+    assert guard.try_acquire()          # someone else holds the only slot
+    stored = Dossier(report=FAKE_REPORT, corpus_revision="rev-1",
+                     source="stored")
+    token = {"X-Investigation-Token": mint_pair_token(DRUG, EVENT)}
+    try:
+        with patch("app.services.investigation_service.InvestigationService.stored",
+                   return_value=stored):
+            first = client.get(
+                f"/api/investigate?drug={DRUG}&event={EVENT}", headers=token)
+            second = client.get(
+                f"/api/investigate?drug={DRUG}&event={EVENT}", headers=token)
+    finally:
+        guard.release()
+    assert first.status_code == 200
+    assert second.status_code == 200          # would be 429 or 503 otherwise
+    assert first.get_json()["dossier"]["source"] == "stored"
+    assert second.get_json()["status"] == "VERIFIED"
 
 
 def test_the_slot_is_released_even_when_the_workflow_fails(client, monkeypatch):

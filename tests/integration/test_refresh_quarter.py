@@ -85,7 +85,7 @@ def test_refresh_quarter_end_to_end(test_db_url, tmp_path, project_root,
     assert report["quarter"] == "2024q1"
     assert set(report["stages"]) == {
         "download", "ingest", "signals", "concordance", "regimes",
-        "profiles", "confounding",
+        "profiles", "confounding", "dossiers",
     }
     assert report["stages"]["concordance"]["status"] == "skipped"
     assert report["stages"]["download"]["archive_sha256"] == "0" * 64
@@ -118,6 +118,16 @@ def test_refresh_quarter_end_to_end(test_db_url, tmp_path, project_root,
     assert isinstance(conf["summary"], dict)
     assert "probed" in conf["summary"]
     assert isinstance(conf["flagged"], list)
+
+    # ---- dossier stage: the panel's precomputed answers ----
+    # The fixture screen passes no pair, so this stage has nothing to store;
+    # what it must still report is an honest count of what it did.
+    dos = report["stages"]["dossiers"]
+    assert dos["status"] in ("succeeded", "succeeded_with_failures")
+    assert isinstance(dos["candidates"], int)
+    assert isinstance(dos["failures"], list)
+    assert dos["computed"] + dos["fresh"] + dos["failed"] == dos["candidates"]
+    assert dos["failed"] == len(dos["failures"])
 
     # ---- ingest stage: data landed + dedup invariant held ----
     ing = report["stages"]["ingest"]

@@ -84,6 +84,7 @@ class RefreshService:
             "skip_download": bool(params.get("skip_download", False)),
             "force_download": bool(params.get("force_download", False)),
             "skip_concordance": bool(params.get("skip_concordance", False)),
+            "skip_dossiers": bool(params.get("skip_dossiers", False)),
             "quarter_dir": quarter_dir,
         }
 
@@ -144,6 +145,8 @@ class RefreshService:
             argv.append("--force-download")
         if opts["skip_concordance"]:
             argv.append("--skip-concordance")
+        if opts["skip_dossiers"]:
+            argv.append("--skip-dossiers")
         if opts["quarter_dir"]:
             argv += ["--quarter-dir", opts["quarter_dir"]]
         return argv

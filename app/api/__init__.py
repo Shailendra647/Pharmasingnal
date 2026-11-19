@@ -170,11 +170,15 @@ def get_signal_detail(signal_id: int):
 
 @api_bp.route("/investigate", methods=["GET", "POST"])
 def api_investigate():
-    """Execute the verified signal investigation workflow (spec §23–32).
+    """Serve the panel's verified dossier, computing it only when none is stored.
 
-    Seconds of database work per call, so it is gated in three steps: a page
-    token (or the admin key), a per-client rate limit, and a global in-flight
-    cap. See app.api.protection for what each one is for.
+    A dossier precomputed at ingest (app.services.investigation_service) is
+    answered before either limit: it is a few indexed reads of data already
+    computed, not a workflow run.
+
+    Everything else is seconds of database work per call, so it is gated in
+    three steps: a page token (or the admin key), a per-client rate limit, and
+    a global in-flight cap. See app.api.protection for what each one is for.
     """
     if request.method == "POST":
         payload = request.get_json(silent=True) or {}
@@ -217,7 +221,22 @@ def api_investigate():
                        "token (reload the signal page)",
         }), 401
 
-    # 2. Rate limit: one client cannot loop the endpoint, token or not.
+    from app.services.investigation_service import InvestigationService
+
+    drug_clean = str(drug).strip().upper()
+    event_clean = str(event).strip().upper()
+    mode_value = str(mode)
+    type_value = str(investigation_type)
+    service = InvestigationService(current_app.config["DATABASE_URL"])
+
+    # 2. Stored dossier: answered before either limit. The signal panel runs
+    #    as soon as it is on screen, so without this every reader of a page
+    #    spends a rate-limit token and an in-flight slot on the same answer.
+    stored = service.stored(drug_clean, event_clean, mode_value, type_value)
+    if stored is not None:
+        return jsonify(stored.payload()), 200
+
+    # 3. Rate limit: one client cannot loop the endpoint, token or not.
     retry_after = protection.limiter().consume(protection.client_key(request))
     if retry_after is not None:
         return (jsonify({
@@ -226,7 +245,7 @@ def api_investigate():
                        f"{retry_after:.0f}s",
         }), 429, protection.retry_after_header(retry_after))
 
-    # 3. Concurrency: many clients cannot stack multi-second queries at once.
+    # 4. Concurrency: many clients cannot stack multi-second queries at once.
     if not protection.guard().try_acquire():
         return (jsonify({
             "status": "error",
@@ -234,26 +253,13 @@ def api_investigate():
                        "seconds",
         }), 503, {"Retry-After": "5"})
 
-    from app.agents.investigation import InvestigationWorkflow
-    from app.repositories import pool
-
     try:
-        conn = pool.get_pooled_connection(current_app.config["DATABASE_URL"])
-        try:
-            workflow = InvestigationWorkflow(conn=conn)
-            report = workflow.run(
-                drug=str(drug).strip().upper(),
-                event=str(event).strip().upper(),
-                mode=str(mode),
-                investigation_type=str(investigation_type),
-            )
-            if not report:
-                return jsonify({"status": "error", "message": "Investigation produced no report"}), 500
-            return jsonify(report), 200
-        except Exception as exc:
-            return jsonify({"status": "error", "message": f"Investigation failed: {exc}"}), 500
-        finally:
-            conn.close()
+        dossier = service.compute(drug_clean, event_clean, mode_value, type_value)
+        if not dossier.report:
+            return jsonify({"status": "error", "message": "Investigation produced no report"}), 500
+        return jsonify(dossier.payload()), 200
+    except Exception as exc:
+        return jsonify({"status": "error", "message": f"Investigation failed: {exc}"}), 500
     finally:
         protection.guard().release()
 
@@ -428,6 +434,28 @@ def signal_detail_page(signal_id: int):
         active_nav="signals")
 
 
+@pages_bp.get("/dossiers/<int:copy_id>")
+def dossier_page(copy_id: int):
+    """The permalink for one stored dossier: server-rendered, printable.
+
+    Deliberately independent of /api/investigate and of the signal page's
+    script: it reads the stored copy and nothing else, so a link keeps working
+    — and keeps its own figures — after the tab that produced it is closed.
+    """
+    from app.services.investigation_service import InvestigationService
+
+    dossier = InvestigationService(
+        current_app.config["DATABASE_URL"]).published(copy_id)
+    if not dossier:
+        abort(404)
+    return render_template(
+        "dossier.html",
+        dossier=dossier,
+        corpus=_signal_service().get_corpus_facts(),
+        active_nav="signals",
+    )
+
+
 @pages_bp.get("/drugs/<path:drug>")
 def drug_detail_page(drug: str):
     # Phase 3.2: the drug page is the centre of the product. Header counts come
@@ -578,6 +606,13 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
         return url_for("static", filename=filename, v=stamp)
 
     app.jinja_env.globals["asset_url"] = _asset_url
+
+    # A stored dossier's permalink renders without JavaScript, from the same
+    # stored text the panel draws: one markdown subset, one label URL rewrite.
+    from app.services.dossier_view import label_page_url, summary_html
+
+    app.jinja_env.filters["report_markdown"] = summary_html
+    app.jinja_env.filters["label_page_url"] = label_page_url
 
     app.register_blueprint(api_bp)
     app.register_blueprint(pages_bp)

@@ -17,6 +17,11 @@ else. Three checks stand in front of it, in order of cost:
 3. Concurrency. A global in-flight cap: even many distinct clients cannot stack
    multi-second queries past the pool, they get a 503 with Retry-After instead.
 
+A precomputed dossier (app/services/investigation_service.py) is answered
+before both limits: it is an indexed read of data already computed at ingest,
+so the signal page's automatic run costs neither a token nor a slot. The three
+checks below apply to the requests that actually have to run the workflow.
+
 Limits come from the environment (see .env.example) so a deployment can tune
 them without a code change.
 """

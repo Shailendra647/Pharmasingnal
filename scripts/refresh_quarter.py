@@ -32,6 +32,10 @@ only when all stages ran and every check passed:
     confounding the indication-bias probe re-run on the refreshed screen
                 (same build_confounding path as probe_confounding.py),
                 recording which top signals flag as possibly confounded
+    dossiers    verification dossiers precomputed for the top screened pairs
+                per mode, so a signal-page reader is served the stored answer
+                instead of spending a rate-limit token and an in-flight slot
+                on the same workflow run (app/services/investigation_service)
 
 A machine-readable report is written to
 data/processed/quarterly_refresh_latest.json (override with --report).
@@ -58,6 +62,7 @@ from app.repositories import loader                  # noqa: E402
 from app.statistics.engine import compute_signals    # noqa: E402
 from app.statistics.qprofile import quarterly_profiles  # noqa: E402
 from app.statistics.regime import detect_regimes      # noqa: E402
+from app.services.investigation_service import InvestigationService  # noqa: E402
 from scripts.run_ingestion import main as ingestion_main  # noqa: E402
 from scripts.probe_confounding import build_confounding   # noqa: E402
 from scripts.validate_concordance import (           # noqa: E402
@@ -265,6 +270,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="Skip the indication-bias probe stage")
     parser.add_argument("--confounding-top", type=int, default=200,
                         help="Top screened signals probed for confounding")
+    parser.add_argument("--skip-dossiers", action="store_true",
+                        help="Skip the verification-dossier precompute stage")
+    parser.add_argument("--dossier-top", type=int, default=200,
+                        help="Screened pairs per refresh whose verification "
+                             "dossiers are precomputed (the modes share "
+                             "this limit)")
     args = parser.parse_args(argv)
 
     try:
@@ -531,6 +542,44 @@ def main(argv: list[str] | None = None) -> int:
         for f in conf["flagged"][:10]:
             print(f"[refresh]   FLAG {f['drug']} / {f['event']}: "
                   f"{'; '.join(f['reasons'])}")
+
+    # ---- stage 8: verification dossiers for the screened pair set ---------
+    # The signal page's panel runs as soon as it is in view. A dossier computed
+    # here means that run reads an answer from storage instead of paying for a
+    # workflow run per reader (app/services/investigation_service.py). A failed
+    # pair is recorded and skipped rather than failing the refresh: the panel
+    # still computes on demand, so a missing dossier costs latency, not
+    # correctness.
+    t0 = time.time()
+    if args.skip_dossiers:
+        report["stages"]["dossiers"] = {
+            "status": "skipped", "reason": "--skip-dossiers",
+            "duration_seconds": round(time.time() - t0, 1)}
+        print("[refresh] dossiers skipped (--skip-dossiers)")
+    else:
+        try:
+            dossier_modes = {"all": ("all",),
+                             "primary-suspect": ("primary_suspect",),
+                             "both": ("all", "primary_suspect")}[args.mode]
+            dossier_stats = InvestigationService(database_url).precompute(
+                modes=dossier_modes, limit=args.dossier_top)
+        except Exception as exc:
+            print(f"[refresh] dossiers FAILED: {exc}", file=sys.stderr)
+            return 1
+        report["stages"]["dossiers"] = {
+            "status": ("succeeded_with_failures" if dossier_stats["failed"]
+                       else "succeeded"),
+            **dossier_stats,
+            "duration_seconds": round(time.time() - t0, 1)}
+        print(f"[refresh] {quarter}: dossiers: "
+              f"{dossier_stats['computed']} computed, "
+              f"{dossier_stats['fresh']} already current, "
+              f"{dossier_stats['failed']} failed "
+              f"({dossier_stats['candidates']} candidates)")
+        if dossier_stats["failed"]:
+            print(f"[refresh] WARNING: {dossier_stats['failed']} dossier(s) "
+                  "could not be precomputed; those panels compute on demand",
+                  file=sys.stderr)
 
     # ---- report -----------------------------------------------------------
     report["status"] = "succeeded"
