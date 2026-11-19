@@ -1226,6 +1226,127 @@
   margin-bottom: var(--s-2);
 }
 
+/* The panel's saved copy: the link that outlives the tab. */
+.ds-dossier__permalink {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+/* --- Stored dossier page (permalink, printed or read on screen) --------- */
+.ds-dossier-doc__banner {
+  border-left-width: 3px;
+}
+
+.ds-dossier-doc__banner--consistent {
+  border-left-color: var(--v-consistent);
+}
+
+.ds-dossier-doc__banner--review {
+  border-left-color: var(--v-review);
+}
+
+.ds-dossier-doc__stale {
+  border-left: 3px solid var(--v-review);
+  padding-left: var(--s-4);
+  margin: var(--s-5) 0;
+}
+
+.ds-dossier-doc__summary h4 {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  margin: var(--s-5) 0 var(--s-2);
+}
+
+.ds-dossier-doc__summary p {
+  max-width: var(--measure);
+  line-height: 1.6;
+}
+
+.ds-provenance {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-2) var(--s-5);
+  margin: var(--s-4) 0 var(--s-6);
+  font-size: var(--fs-small);
+}
+
+.ds-provenance dt {
+  color: var(--ink-2);
+  font-weight: var(--weight-bold);
+}
+
+.ds-provenance dd {
+  margin: 0;
+}
+
+/* An identifier can be longer than the column; wrap it, never clip it. */
+.ds-provenance__hash {
+  overflow-wrap: anywhere;
+}
+
+/* --- Print / PDF --------------------------------------------------------
+   A dossier permalink is meant to be printed or saved as a PDF, so printing
+   is a supported view, not the browser's best guess: navigation, actions and
+   the command palette go, the page keeps its figures and provenance, and the
+   surfaces are forced light so a dark-mode reader does not print a black
+   page. */
+@media print {
+  :root {
+    --paper: #ffffff;
+    --paper-2: #ffffff;
+    --ink: #000000;
+    --ink-2: #222222;
+    --ink-3: #444444;
+    --rule: #cccccc;
+    --rule-2: #bbbbbb;
+  }
+
+  .ds-masthead,
+  .ds-colophon,
+  .ds-skip,
+  .ds-crumbs,
+  .ds-command-dialog,
+  .ds-no-print {
+    display: none !important;
+  }
+
+  .ds-shell {
+    max-width: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .ds-page-header {
+    padding-top: 0;
+  }
+
+  .ds-page-header__title {
+    font-size: 1.75rem;
+  }
+
+  .ds-scorecard {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .ds-scorecard__card,
+  .ds-citation-card,
+  .ds-table-wrap,
+  .ds-dossier-doc__banner {
+    break-inside: avoid;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .ds-section {
+    break-inside: auto;
+  }
+}
+
 /* --- Demographics & Distribution Bars ----------------------------------- */
 .ds-distro-card {
   background: var(--paper-2);

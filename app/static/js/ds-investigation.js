@@ -98,7 +98,7 @@
             '<span class="ds-step__num">1</span>' +
             '<div class="ds-step__content">' +
               '<span class="ds-step__title">FAERS Disproportionality Verification</span>' +
-              '<span class="ds-step__desc">Extracting PRR, ROR, Yates χ², and contingency matrix.</span>' +
+              '<span class="ds-step__desc">Extracting PRR, ROR, Yates χ² and the 2×2 cells, then recomputing the three figures from those cells to check the row against its own arithmetic.</span>' +
             '</div>' +
           '</li>' +
           '<li class="ds-step" id="step-2">' +
@@ -112,7 +112,7 @@
             '<span class="ds-step__num">3</span>' +
             '<div class="ds-step__content">' +
               '<span class="ds-step__title">Deterministic Claim Verification</span>' +
-              '<span class="ds-step__desc">Cross-checking all extracted figures against SQL database ground-truth.</span>' +
+              '<span class="ds-step__desc">Recomputing PRR, ROR and Yates χ² from the row\u2019s own 2×2 cells, then matching every figure in the report against the stored row.</span>' +
             '</div>' +
           '</li>' +
           '<li class="ds-step" id="step-4">' +
@@ -224,6 +224,10 @@
 
     var vData = report.verification || {};
     var mData = report.metrics || {};
+    // A served dossier is persisted, so it arrives with the link that outlives
+    // this tab; render it only when the server actually kept the copy.
+    var dData = report.dossier || {};
+    var permalink = dData.permalink ? String(dData.permalink) : "";
     var eData = report.evidence || {};
     var citations = report.citations || [];
 
@@ -250,15 +254,36 @@
     // The same card answers both halves of "is this number real?": the report's
     // figures against the stored row, and the row against its own 2x2 cells.
     var arithData = vData.arithmetic || {};
-    var arithKnown = arithData.passed !== undefined;
-    var arithPassed = arithData.passed === true;
-    var arithLine = !arithKnown
-      ? "cells not rechecked"
-      : (arithPassed ? "cells recompute"
-                     : (arithData.reason || "cells disagree with the row"));
+    // The verifier always answers this gate with a boolean (`verify_arithmetic`
+    // returns passed on every path), so there is no third "unchecked" state to
+    // distinguish: only a literal false is a mismatch.
+    var arithFailed = arithData.passed === false;
+    var arithLine = arithFailed
+      ? (arithData.reason || "cells disagree with the row")
+      : "cells recompute";
     // A row that fails its own arithmetic makes the claims count irrelevant:
     // the figures under it are not the figures this row should hold.
-    var numericCardValue = (arithKnown && !arithPassed) ? "Mismatch" : numericValue;
+    var numericCardValue = arithFailed ? "Mismatch" : numericValue;
+
+    // Every card whose gate failed gets the same treatment, so a reader can find
+    // the failing gate without reading four verdicts first. A missing label
+    // corpus is absent data, not a failed check, so it stays unstyled.
+    function failClass(failed) {
+      return failed ? " ds-scorecard__card--fail" : "";
+    }
+    var numericFailed = arithFailed || claimsData.failed > 0;
+    var retrievalFailed = eData.evidence_passed === false && eData.label_corpus !== "absent";
+    var citationFailed = citations.length > 0 && citData.passed === false;
+    var guardFailed = guardData.passed === false;
+
+    // PRR can legitimately be 0 (or below 1), so test the type rather than
+    // truthiness; a missing value stays an em dash instead of printing 0.
+    var prrText = typeof mData.prr === "number" && isFinite(mData.prr)
+      ? mData.prr.toFixed(2)
+      : "—";
+    var casesText = mData.case_count === null || mData.case_count === undefined
+      ? "—"
+      : Number(mData.case_count).toLocaleString();
 
     var traceHtml = (report.trace || []).map(function (step) {
       return '<span class="ds-trace-pill">' + escapeHtml(step) + '</span>';
@@ -284,28 +309,38 @@
           '</div>' +
         '</div>' +
 
+        // The saved copy: permalink and print/PDF view. Without a stored copy
+        // there is nothing worth linking to, so the row is omitted entirely.
+        (permalink
+          ? '<div class="ds-dossier__permalink ds-no-print">' +
+              '<a class="ds-btn ds-btn--sm" href="' + escapeHtml(permalink) + '">Permalink</a>' +
+              '<a class="ds-btn ds-btn--sm" href="' + escapeHtml(permalink) + '?print=1" target="_blank" rel="noopener">Print / PDF</a>' +
+              '<span class="ds-meta">Saved copy #' + escapeHtml(String(dData.id)) + '</span>' +
+            '</div>'
+          : '') +
+
         // 4-Point Verification Scorecard
         '<div class="ds-scorecard">' +
-          '<div class="ds-scorecard__card' + (arithKnown && !arithPassed ? ' ds-scorecard__card--fail' : '') + '">' +
+          '<div class="ds-scorecard__card' + failClass(numericFailed) + '">' +
             '<span class="ds-scorecard__label">Numeric Truth Check</span>' +
             '<strong class="ds-scorecard__value">' + numericCardValue + '</strong>' +
-            '<span class="ds-scorecard__sub">PRR ' + (mData.prr ? mData.prr.toFixed(2) : '—') + ' &middot; ' + (mData.case_count ? mData.case_count.toLocaleString() : '0') + ' cases</span>' +
+            '<span class="ds-scorecard__sub">PRR ' + prrText + ' &middot; ' + casesText + ' cases</span>' +
             '<span class="ds-scorecard__sub">' + escapeHtml(arithLine) + '</span>' +
           '</div>' +
 
-          '<div class="ds-scorecard__card">' +
+          '<div class="ds-scorecard__card' + failClass(retrievalFailed) + '">' +
             '<span class="ds-scorecard__label">FDA Label Retrieval</span>' +
             '<strong class="ds-scorecard__value">' + chunkValue + '</strong>' +
             '<span class="ds-scorecard__sub">' + chunkSub + '</span>' +
           '</div>' +
 
-          '<div class="ds-scorecard__card">' +
+          '<div class="ds-scorecard__card' + failClass(citationFailed) + '">' +
             '<span class="ds-scorecard__label">Verbatim Citation Check</span>' +
             '<strong class="ds-scorecard__value">' + citationValue + '</strong>' +
             '<span class="ds-scorecard__sub">' + (citations.length) + ' Direct Label Quotes</span>' +
           '</div>' +
 
-          '<div class="ds-scorecard__card">' +
+          '<div class="ds-scorecard__card' + failClass(guardFailed) + '">' +
             '<span class="ds-scorecard__label">Causal Language Guard</span>' +
             '<strong class="ds-scorecard__value">' + guardValue + '</strong>' +
             '<span class="ds-scorecard__sub">Strict voluntary-reporting bounds</span>' +

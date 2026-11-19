@@ -123,9 +123,26 @@
     }
   }
 
+  // A stored dossier's permalink is its print view: the button opens the same
+  // dialog as Ctrl+P, and ?print=1 (the panel's "Print / PDF" link) opens it
+  // as soon as the page has rendered.
+  function initDossierPrint() {
+    var button = document.getElementById("btn-print-dossier");
+    if (button) {
+      button.addEventListener("click", function () { window.print(); });
+    }
+    if (typeof window.URLSearchParams === "function") {
+      var params = new URLSearchParams(window.location.search);
+      if (params.get("print") === "1") {
+        window.addEventListener("load", function () { window.print(); });
+      }
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initVolume();
     initRows();
     initSignal();
+    initDossierPrint();
   });
 })();
