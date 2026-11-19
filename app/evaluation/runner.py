@@ -162,6 +162,7 @@ def _verify_tampered(
     report: dict[str, Any],
     signal_data: dict[str, Any] | None,
     retrieved: list[dict[str, Any]],
+    conn=None,
 ) -> tuple[str, dict[str, Any]]:
     """Re-run verification with the case's tamper applied; return (status, summary)."""
     claims = derive_structured_claims(case.expected_drug, case.expected_event, signal_data)
@@ -195,7 +196,10 @@ def _verify_tampered(
         retrieved_chunks=chunks,
         report_text=report.get("summary", ""),
         require_label_evidence=True,
-        drug_aliases=brand_names_for((signal_data or {}).get("drug") or ""),
+        # Same source as the workflow: the curated brand plus the name this
+        # drug's ingested label recorded for itself.
+        drug_aliases=brand_names_for(
+            (signal_data or {}).get("drug") or case.expected_drug, conn),
     )
     status = VERIFIED if result.passed else "FLAGGED_WITH_WARNINGS"
     return status, result.summary()
@@ -236,7 +240,8 @@ def run_case(
         else:
             matched = status == case.expected_status
     elif case.scenario in (SCENARIO_UNSUPPORTED_CLAIM, SCENARIO_INCORRECT_CITATION):
-        status, verification = _verify_tampered(case, report, signal_data, retrieved)
+        status, verification = _verify_tampered(
+            case, report, signal_data, retrieved, conn)
         matched = status == case.expected_status
     else:
         matched = status == case.expected_status

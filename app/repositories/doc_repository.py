@@ -91,6 +91,59 @@ def replace_label_chunks(
     return len(chunks)
 
 
+def record_label_product(
+    conn,
+    *,
+    drug: str,
+    set_id: str,
+    product_name: str,
+    spl_title: str | None = None,
+) -> bool:
+    """Record the name this drug's ingested label uses for its product.
+
+    Written at ingest (scripts/ingest_labels.py) and read by
+    ``brand_names_for`` so the citation gate accepts a brand-only quote for
+    every ingested label, not only the curated reference SPLs. One row per
+    drug: re-ingesting a label replaces the name, exactly as
+    `replace_label_chunks` replaces that label's chunks.
+
+    Returns False when there is no usable name (nothing is written).
+    """
+    name = (product_name or "").strip()
+    if not name:
+        return False
+    with transaction(conn):
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO label_products (
+                    drug, set_id, product_name, spl_title
+                ) VALUES (%s, %s, %s, %s)
+                ON CONFLICT (drug) DO UPDATE SET
+                    set_id = EXCLUDED.set_id,
+                    product_name = EXCLUDED.product_name,
+                    spl_title = EXCLUDED.spl_title,
+                    resolved_at = now();
+                """,
+                (
+                    drug.strip().upper(), set_id, name,
+                    (spl_title or "").strip() or None,
+                ),
+            )
+    return True
+
+
+def product_name_for(conn, drug: str) -> str:
+    """The product name recorded for this drug's label, or ""."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT product_name FROM label_products WHERE drug = %s;",
+            (drug.strip().upper(),),
+        )
+        row = cur.fetchone()
+    return (row[0] or "") if row else ""
+
+
 def get_chunks_by_drug(
     conn,
     drug: str,

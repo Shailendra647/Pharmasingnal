@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import settings
+from app.repositories import doc_repository
 
 logger = logging.getLogger(__name__)
 
@@ -54,17 +55,100 @@ DEFAULT_FOCUS_DRUG_SPLS: dict[str, dict[str, str]] = {
 }
 
 
-def brand_names_for(drug: str) -> list[str]:
+# Trailing words that describe a product's form or release, not its name. A
+# title's leading segment runs "<name> <form>"; the form would match almost any
+# label sentence ("tablet", "injection"), so it is never part of the name.
+_DOSAGE_FORM_WORDS = frozenset({
+    "TABLET", "TABLETS", "CAPSULE", "CAPSULES", "SOFTGEL", "SOFTGELS",
+    "INJECTION", "INJECTIONS", "SOLUTION", "SUSPENSION", "EMULSION",
+    "SYRUP", "ELIXIR", "CREAM", "OINTMENT", "GEL", "PATCH", "PATCHES",
+    "SPRAY", "POWDER", "GRANULES", "SUPPOSITORY", "SUPPOSITORIES", "FILM",
+    "COATED", "EXTENDED", "DELAYED", "IMMEDIATE", "RELEASE", "RELEASING",
+    "ORAL", "TOPICAL", "INHALATION", "OPHTHALMIC", "NASAL", "RECTAL",
+    "INTRAVENOUS", "SUBCUTANEOUS", "INTRAMUSCULAR", "HUMAN",
+})
+
+
+def product_name_from_title(title: str | None, drug: str = "") -> str:
+    """The name a label uses for its product: the title's leading segment.
+
+    DailyMed titles read ``"<name> <form> (<actives>) [<labeler>]"``. Only the
+    leading name is a product name: the dosage form would match nearly any
+    label sentence, and a bracketed packager is not a name at all.
+
+    A generic-led name (``"LEVOTHYROXINE SODIUM TABLET"``) is reported as ""
+    on purpose: the citation gate already accepts the generic drug name, so
+    adding its salt form would only widen the gate with words like "sodium"
+    that appear in unrelated warnings.
+    """
+    lead = re.split(r"[\(\[]", str(title or "").strip(), maxsplit=1)[0]
+    words = [w for w in re.split(r"\s+", lead.strip()) if w]
+    while words and words[-1].rstrip(",.").upper() in _DOSAGE_FORM_WORDS:
+        words.pop()
+    name = " ".join(words).strip(" ,-.")
+
+    drug_u = (drug or "").strip().upper()
+    if not name or not drug_u:
+        return name
+    name_u = name.upper()
+    if name_u == drug_u or name_u.startswith(drug_u + " "):
+        return ""
+    return name
+
+
+def brand_names_for(drug: str, conn=None) -> list[str]:
     """Trading names the label ingested for this generic drug uses for itself.
 
-    Only what the ingest configuration knows: the curated reference SPLs above,
-    which are the labels this deployment fetches by default. A drug with no
-    curated entry has no known brand here, and the citation gate then accepts
-    only its generic name and the reaction term.
+    Two sources, in this order:
+
+    * the curated reference SPLs above (LIPITOR for ATORVASTATIN);
+    * the product name recorded at ingest in ``label_products``, which every
+      ingested label has — a brand-led title such as
+      ``"RUXIENCE (RITUXIMAB-TVVZ) INJECTION"`` yields RUXIENCE.
+
+    ``conn`` is optional because the evaluation harness and unit callers may
+    not hold one; without it only the curated names are known. Nothing here
+    invents a name: an empty answer means the label's product name is the
+    generic itself, which the citation gate already accepts.
     """
-    entry = DEFAULT_FOCUS_DRUG_SPLS.get((drug or "").strip().upper())
-    brand = ((entry or {}).get("brand_name") or "").strip()
-    return [brand] if brand else []
+    drug_u = (drug or "").strip().upper()
+    if not drug_u:
+        return []
+
+    names: list[str] = []
+    curated = ((DEFAULT_FOCUS_DRUG_SPLS.get(drug_u) or {}).get("brand_name")
+               or "").strip()
+    if curated:
+        names.append(curated)
+    if conn is not None:
+        # Best-effort: the alias can widen the citation gate and is not
+        # evidence, so a read failure leaves the gate exactly as it was — but a
+        # failed statement still has to roll back, or every later query on the
+        # connection aborts.
+        recorded = ""
+        try:
+            recorded = doc_repository.product_name_for(conn, drug_u) or ""
+        except Exception as exc:  # noqa: BLE001 - never fail a verification
+            logger.warning(
+                "Could not read the recorded label product for %s: %s: %s",
+                drug_u, type(exc).__name__, exc,
+            )
+            try:
+                conn.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+        # Re-apply the shape rule: a stored generic salt form is not an alias.
+        if recorded and product_name_from_title(recorded, drug_u):
+            names.append(recorded)
+
+    unique: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        key = name.strip().upper()
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(name.strip())
+    return unique
 
 
 # Product-title signals used to pick which SPL represents a generic drug.

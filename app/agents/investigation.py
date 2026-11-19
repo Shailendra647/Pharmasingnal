@@ -374,7 +374,9 @@ class InvestigationWorkflow:
             retrieved_chunks=state.retrieved_chunks,
             report_text=state.draft_summary,
             require_label_evidence=state.require_label_evidence,
-            drug_aliases=brand_names_for(state.drug),
+            # The connection is what lets the gate see the product name the
+            # ingested label recorded for itself, not just the curated five.
+            drug_aliases=brand_names_for(state.drug, state.database_conn),
         )
         logger.info(
             "Verification result: passed=%s (claims=%d/%d, evidence=%s, citations=%s, causal=%s)",

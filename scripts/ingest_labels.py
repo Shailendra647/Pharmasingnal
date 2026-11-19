@@ -18,6 +18,9 @@ Exit codes:
 Safety & Invariants:
 - Strictly plain text (no pgvector / embedding dependencies).
 - Idempotent: re-running replaces prior chunks for the same label without duplicates.
+- The product name the label uses for itself is recorded per drug (`label_products`)
+  from the title the resolver already fetched, so a brand-only quote counts in
+  the citation gate for every ingested label, not just the curated reference SPLs.
 - Raw downloaded files are cached in data/raw/dailymed/ (gitignored).
 """
 from __future__ import annotations
@@ -29,7 +32,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import settings
-from app.rag.dailymed_client import DEFAULT_FOCUS_DRUG_SPLS, DailyMedClient
+from app.rag.dailymed_client import (
+    DEFAULT_FOCUS_DRUG_SPLS,
+    DailyMedClient,
+    product_name_from_title,
+)
 from app.rag.spl_parser import parse_spl_xml
 from app.repositories import doc_repository, loader
 
@@ -40,8 +47,16 @@ def ingest_label(
     xml_content: str,
     source_url: str | None = None,
     dry_run: bool = False,
+    product_name: str | None = None,
+    spl_title: str | None = None,
 ) -> tuple[int, dict[str, int]]:
-    """Parse XML and load chunks into doc_chunks if not dry_run."""
+    """Parse XML, load chunks, and record the label's own product name.
+
+    `product_name` is what the resolver (or the curated mapping) says this label
+    is called; when it is omitted the name is derived from the SPL's own title.
+    Recording it is what lets a brand-only citation count for an uncurated drug
+    (app/rag/dailymed_client.py: brand_names_for).
+    """
     parsed = parse_spl_xml(xml_content, drug=drug, source_url=source_url)
     section_counts: dict[str, int] = {}
     for c in parsed.chunks:
@@ -58,6 +73,17 @@ def ingest_label(
             conn, drug=drug, set_id=parsed.set_id, chunks=parsed.chunks
         )
         print(f"  [loaded] {inserted} chunks stored in doc_chunks for {drug}")
+
+        # The title is already in hand from the resolver (or the XML): keep the
+        # name the label uses for itself, so the citation gate knows it later.
+        title = (spl_title or parsed.title or "").strip()
+        name = (product_name or product_name_from_title(title, drug)).strip()
+        if name:
+            doc_repository.record_label_product(
+                conn, drug=drug, set_id=parsed.set_id, product_name=name,
+                spl_title=title or None,
+            )
+            print(f"  [product] label product name recorded: {name}")
     elif dry_run:
         print(f"  [dry-run] skipped database write for {len(parsed.chunks)} chunks")
 
@@ -128,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
                 config = DEFAULT_FOCUS_DRUG_SPLS.get(drug, {})
                 set_id = args.set_id or config.get("set_id")
                 brand = config.get("brand_name", "")
+                spl_title = None
 
                 if not set_id:
                     # Not curated: discover a representative SPL by generic name.
@@ -143,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
                         failures.append(drug)
                         continue
                     set_id, title = resolved
-                    brand = brand or title
+                    spl_title = title
+                    brand = brand or product_name_from_title(title, drug)
                     print(f"  [discover] set_id={set_id} title={title}")
                 else:
                     print(f"\nProcessing {drug} (brand: {brand}, set_id: {set_id})...")
@@ -156,7 +184,11 @@ def main(argv: list[str] | None = None) -> int:
                     continue
 
                 source_url = f"https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/{set_id}.xml"
-                n, _ = ingest_label(conn, drug, xml_content, source_url=source_url, dry_run=args.dry_run)
+                n, _ = ingest_label(
+                    conn, drug, xml_content, source_url=source_url,
+                    dry_run=args.dry_run,
+                    product_name=brand or None, spl_title=spl_title,
+                )
                 total_chunks += n
 
         print(f"\nIngestion complete: {total_chunks} total chunks processed across {len(target_drugs)} drug(s).")
