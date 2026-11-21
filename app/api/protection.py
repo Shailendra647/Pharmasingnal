@@ -36,6 +36,7 @@ import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
+from typing import NamedTuple
 
 from app.config import settings
 
@@ -67,34 +68,34 @@ def _dev_secret_path() -> Path:
 
 
 def _local_dev_secret() -> str:
-    """The generated development secret, creating it on first use."""
+    """The generated development secret, created once on first use.
+
+    The exclusive create is the whole concurrency story: a key already on disk
+    belongs to an earlier run or another process and is never replaced, so
+    every process signs with the same one. Only a non-empty key is cached, so
+    a process that loses the create race reads the winner's key on its next
+    request instead of needing a restart.
+    """
     global _dev_secret
     with _dev_secret_lock:
         if _dev_secret:
             return _dev_secret
         path = _dev_secret_path()
         try:
-            stored = path.read_text(encoding="utf-8").strip()
+            _dev_secret = path.read_text(encoding="utf-8").strip()
         except FileNotFoundError:
-            stored = ""
-        if not stored:
+            _dev_secret = ""
+        if not _dev_secret:
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             except FileExistsError:
-                # Another worker won the race; its secret is the deployment's.
-                # It may still be writing, so give it a moment to land.
-                for _ in range(50):
-                    stored = path.read_text(encoding="utf-8").strip()
-                    if stored:
-                        break
-                    time.sleep(0.01)
+                pass          # another process created it; read it below
             else:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     fh.write(secrets.token_hex(32) + "\n")
-                stored = path.read_text(encoding="utf-8").strip()
-        _dev_secret = stored
-        return stored
+            _dev_secret = path.read_text(encoding="utf-8").strip()
+        return _dev_secret
 
 
 def _secret() -> str:
@@ -111,6 +112,41 @@ def is_enabled() -> bool:
     with a 503 naming the variable instead of looking like a bad token.
     """
     return bool(_secret())
+
+
+class SecretStatus(NamedTuple):
+    """Where the signing key would come from, decided without writing.
+
+    mode is one of:
+      "configured"  — `source` names the variable that signs; nothing is
+                      generated anywhere.
+      "development" — no secret configured and not production: the endpoint
+                      signs with the file at `path`, created on first use.
+      "disabled"    — production with no secret: every call answers 503.
+    """
+
+    mode: str
+    source: str = ""
+    path: Path | None = None
+
+
+def secret_status() -> SecretStatus:
+    """Report how /api/investigate would sign, creating nothing.
+
+    `is_enabled()` answers by calling `_secret()`, which generates the
+    development secret on first use. Tools that promise to be read-only
+    (scripts/doctor.py) ask this instead: it decides from the environment and
+    the filesystem, so a report never leaves a key behind as a side effect.
+    """
+    if os.environ.get("INVESTIGATION_TOKEN_SECRET", "").strip():
+        return SecretStatus("configured", "INVESTIGATION_TOKEN_SECRET")
+    if os.environ.get("ADMIN_API_KEY", "").strip():
+        return SecretStatus("configured",
+                            "ADMIN_API_KEY (INVESTIGATION_TOKEN_SECRET is unset)")
+    path = _dev_secret_path()
+    if settings.is_production():
+        return SecretStatus("disabled", path=path)
+    return SecretStatus("development", path=path)
 
 
 def _mac(secret: str, drug: str, event: str, expires: int) -> str:

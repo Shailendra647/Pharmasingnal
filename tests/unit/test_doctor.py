@@ -228,6 +228,59 @@ def test_admin_key_reports_both_states_as_pass(monkeypatch):
     assert "hunter2-local-admin" not in enabled.detail
 
 
+def _investigation_env(monkeypatch, tmp_path, environment: str) -> Path:
+    """Neither secret set, a private secret path, and a chosen environment."""
+    secret = tmp_path / "investigation_secret"
+    monkeypatch.delenv("INVESTIGATION_TOKEN_SECRET", raising=False)
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("INVESTIGATION_SECRET_FILE", str(secret))
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    return secret
+
+
+def test_investigate_passes_on_a_configured_secret_without_printing_it(
+        monkeypatch):
+    monkeypatch.setenv("INVESTIGATION_TOKEN_SECRET", "configured-do-not-print")
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    result = doctor.check_investigate()
+    assert result.status == doctor.PASS
+    assert "INVESTIGATION_TOKEN_SECRET" in result.detail
+    assert "configured-do-not-print" not in result.detail + result.hint
+
+
+def test_investigate_names_the_admin_key_fallback(monkeypatch):
+    monkeypatch.delenv("INVESTIGATION_TOKEN_SECRET", raising=False)
+    monkeypatch.setenv("ADMIN_API_KEY", "admin-do-not-print")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    result = doctor.check_investigate()
+    assert result.status == doctor.PASS
+    assert "ADMIN_API_KEY" in result.detail
+    assert "INVESTIGATION_TOKEN_SECRET is unset" in result.detail
+    assert "admin-do-not-print" not in result.detail + result.hint
+
+
+def test_investigate_reports_the_development_fallback_without_creating_it(
+        tmp_path, monkeypatch):
+    """The doctor is read-only: it names the secret's home, it never mints one."""
+    secret = _investigation_env(monkeypatch, tmp_path, "development")
+    result = doctor.check_investigate()
+    assert result.status == doctor.PASS
+    assert "development secret at" in result.detail
+    assert str(secret) in result.detail
+    assert "created on first use" in result.detail
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_investigate_fails_in_production_with_no_secret(tmp_path, monkeypatch):
+    _investigation_env(monkeypatch, tmp_path, "production")
+    result = doctor.check_investigate()
+    assert result.status == doctor.FAIL
+    assert "disabled" in result.detail
+    assert "/api/investigate" in result.detail
+    assert "INVESTIGATION_TOKEN_SECRET" in result.hint
+
+
 # ---------------------------------------------------------------------------
 # 3c. Databases: unreachable vs missing vs unmigrated vs pending, and the
 #     test database's auto-provisioning downgrade from FAIL to WARN.
@@ -426,8 +479,8 @@ def test_dailymed_check_fails_on_http_errors_and_outages(monkeypatch):
 def test_collect_checks_covers_the_whole_setup_and_is_offline_by_default():
     names = [r.name for r in doctor.collect_checks(network=False)]
     assert names == ["interpreter", "pinned-deps", "env-file", "llm-keys",
-                     "admin-key", "dev-db", "test-db", "fixtures",
-                     "faers-raw", "processed"]
+                     "admin-key", "investigate", "dev-db", "test-db",
+                     "fixtures", "faers-raw", "processed"]
     assert "dailymed" not in names
     assert "dailymed" in [r.name for r in doctor.collect_checks(network=True)]
     assert all(r.status in (doctor.PASS, doctor.WARN, doctor.FAIL)

@@ -124,10 +124,12 @@ def test_development_generates_a_local_secret(tmp_path, monkeypatch):
     assert secret_file.is_file()
 
     # A second read (another process, another request) reuses the same file.
+    stored = secret_file.read_text().strip()
+    assert len(stored) == 64
     monkeypatch.setattr(protection, "_dev_secret", None)
     again = mint_pair_token(DRUG, EVENT, ttl_seconds=60)
     assert verify_pair_token(again, DRUG, EVENT)
-    assert secret_file.read_text().strip() == secret_file.read_text().strip()
+    assert secret_file.read_text().strip() == stored
 
 
 # ---------------------------------------------------------------------------

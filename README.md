@@ -90,8 +90,10 @@ python scripts/doctor.py            # offline; add --network to also ping DailyM
 It prints one `PASS` / `WARN` / `FAIL` line per check: the interpreter and
 bootstrap state in force, every `requirements.txt` pin importable *at the
 pinned version* (version drift included), `.env` configuration (key names
-only — never values) and which API keys are set, both database servers with
-their migration state, the
+only — never values) and which API keys are set, whether `/api/investigate`
+is enabled and where its signing key comes from (a configured secret, the
+generated development one, or a production deployment that is silently off),
+both database servers with their migration state, the
 committed test fixtures, and the FAERS / processed data directories. Warnings
 are normal on a fresh clone (no raw data, no LLM keys) and do not fail the
 run; only a `FAIL` marks a broken setup, each with the command that would fix

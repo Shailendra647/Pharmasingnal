@@ -13,6 +13,9 @@ one PASS/WARN/FAIL line per check:
     llm-keys      LLM_API_KEY / EMBEDDING_API_KEY set (values never printed)
     admin-key     whether /api/admin/* routes are enabled (documented: an
                   empty key is a valid, deliberate state)
+    investigate   whether /api/investigate is enabled, and where its signing
+                  key comes from: a configured secret, the generated
+                  development one, or production with neither (a failure)
     dev-db        DATABASE_URL reachable, schema_migrations up to date
     test-db       same for TEST_DATABASE_URL; the test suite creates and
                   migrates that database itself, so missing state there is a
@@ -59,6 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # so a system interpreter missing psycopg2 re-runs this script under .venv/
 # instead of dying on the import below.
 from app import bootstrap  # noqa: E402
+from app.api import protection  # noqa: E402
 from app.config import settings  # noqa: E402
 import psycopg2  # noqa: E402
 
@@ -238,6 +242,30 @@ def check_admin_key() -> Result:
                   "not set — /api/admin/* routes disabled (documented default)")
 
 
+def check_investigate() -> Result:
+    """Whether /api/investigate can run, and where its signing key comes from.
+
+    A production deployment with no secret answers every investigation with a
+    503, and from the panel that is indistinguishable from a bad token — so it
+    fails here. The development fallback is a normal, working state: it is
+    generated on first use, and this check does not generate it.
+    """
+    status = protection.secret_status()
+    if status.mode == "configured":
+        return Result(PASS, "investigate",
+                      f"enabled — signed with {status.source}")
+    if status.mode == "development":
+        return Result(PASS, "investigate",
+                      f"enabled — development secret at "
+                      f"{_display(status.path)}, created on first use")
+    return Result(FAIL, "investigate",
+                  "disabled — ENVIRONMENT=production with no "
+                  "INVESTIGATION_TOKEN_SECRET or ADMIN_API_KEY set; every "
+                  "/api/investigate call answers 503",
+                  "set INVESTIGATION_TOKEN_SECRET in .env (production never "
+                  "generates one)")
+
+
 def _connect(url: str):
     """psycopg2.connect with a short timeout so a dead server cannot hang."""
     return psycopg2.connect(url, connect_timeout=5)
@@ -410,6 +438,7 @@ def collect_checks(network: bool = False) -> list[Result]:
         ("env-file", check_env_file),
         ("llm-keys", check_llm_keys),
         ("admin-key", check_admin_key),
+        ("investigate", check_investigate),
         ("dev-db", lambda: check_database("dev-db", settings.database_url(),
                                           auto_provision=False)),
         ("test-db", lambda: check_database("test-db", settings.test_database_url(),
