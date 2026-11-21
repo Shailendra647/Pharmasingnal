@@ -108,5 +108,10 @@ def environment() -> str:
     return os.environ.get("ENVIRONMENT", "development")
 
 
+def is_production() -> bool:
+    """Production must be configured explicitly: nothing is generated there."""
+    return environment().strip().lower() == "production"
+
+
 def is_test_env() -> bool:
     return environment() == "test" or bool(os.environ.get("PHARMASIGNAL_TEST"))

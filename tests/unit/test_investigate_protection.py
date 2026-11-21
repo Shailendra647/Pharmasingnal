@@ -96,14 +96,38 @@ def test_tampered_token_is_refused():
     assert not verify_pair_token("not-a-token", DRUG, EVENT)
 
 
-def test_no_secret_disables_the_endpoint(client, monkeypatch):
+def test_production_without_a_secret_disables_the_endpoint(client, monkeypatch):
     monkeypatch.delenv("INVESTIGATION_TOKEN_SECRET", raising=False)
     monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
     _clear_settings_cache()
     protection.reset()
     res = _call(client, headers={"X-Investigation-Token": "whatever"})
     assert res.status_code == 503
     assert "INVESTIGATION_TOKEN_SECRET" in res.get_json()["message"]
+
+
+def test_development_generates_a_local_secret(tmp_path, monkeypatch):
+    """A dev install works with no .env edit: one generated, reused secret."""
+    secret_file = tmp_path / "secret"
+    monkeypatch.setenv("INVESTIGATION_SECRET_FILE", str(secret_file))
+    monkeypatch.delenv("INVESTIGATION_TOKEN_SECRET", raising=False)
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setattr(protection, "_dev_secret", None)
+    _clear_settings_cache()
+    protection.reset()
+
+    token = mint_pair_token(DRUG, EVENT, ttl_seconds=60)
+    assert token
+    assert verify_pair_token(token, DRUG, EVENT)
+    assert secret_file.is_file()
+
+    # A second read (another process, another request) reuses the same file.
+    monkeypatch.setattr(protection, "_dev_secret", None)
+    again = mint_pair_token(DRUG, EVENT, ttl_seconds=60)
+    assert verify_pair_token(again, DRUG, EVENT)
+    assert secret_file.read_text().strip() == secret_file.read_text().strip()
 
 
 # ---------------------------------------------------------------------------

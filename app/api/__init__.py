@@ -208,7 +208,7 @@ def api_investigate():
     token = (request.headers.get("X-Investigation-Token", "").strip()
              or request.args.get("token", "").strip())
     if not protection.is_authorized(supplied_key, token, str(drug), str(event)):
-        if not settings.investigation_token_secret():
+        if not protection.is_enabled():
             return jsonify({
                 "status": "error",
                 "message": "Investigation API disabled: set "

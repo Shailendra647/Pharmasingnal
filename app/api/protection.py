@@ -31,9 +31,11 @@ import hashlib
 import hmac
 import math
 import os
+import secrets
 import threading
 import time
 from collections import OrderedDict
+from pathlib import Path
 
 from app.config import settings
 
@@ -46,8 +48,69 @@ _MAX_TRACKED_CLIENTS = 10_000
 # page tokens
 # ---------------------------------------------------------------------------
 
+# A development install has to work with no configuration at all: the panel's
+# first request would otherwise be a 503 that asks the reader to go and edit
+# .env. So when no secret is configured and we are not in production, one is
+# generated once and kept in the project's runtime directory (0600), so every
+# process signs with the same key and tokens survive a restart. Production
+# never falls back to this: an unset secret there means the endpoint is
+# visibly disabled, not signed with a key nobody chose.
+_dev_secret: str | None = None
+_dev_secret_lock = threading.Lock()
+
+
+def _dev_secret_path() -> Path:
+    override = os.environ.get("INVESTIGATION_SECRET_FILE", "").strip()
+    if override:
+        return Path(override)
+    return settings.PROJECT_ROOT / "data" / "processed" / ".investigation_secret"
+
+
+def _local_dev_secret() -> str:
+    """The generated development secret, creating it on first use."""
+    global _dev_secret
+    with _dev_secret_lock:
+        if _dev_secret:
+            return _dev_secret
+        path = _dev_secret_path()
+        try:
+            stored = path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            stored = ""
+        if not stored:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                # Another worker won the race; its secret is the deployment's.
+                # It may still be writing, so give it a moment to land.
+                for _ in range(50):
+                    stored = path.read_text(encoding="utf-8").strip()
+                    if stored:
+                        break
+                    time.sleep(0.01)
+            else:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(secrets.token_hex(32) + "\n")
+                stored = path.read_text(encoding="utf-8").strip()
+        _dev_secret = stored
+        return stored
+
+
 def _secret() -> str:
-    return settings.investigation_token_secret()
+    configured = settings.investigation_token_secret()
+    if configured:
+        return configured
+    return "" if settings.is_production() else _local_dev_secret()
+
+
+def is_enabled() -> bool:
+    """Whether /api/investigate may run at all.
+
+    False only in production with no secret configured; that case is answered
+    with a 503 naming the variable instead of looking like a bad token.
+    """
+    return bool(_secret())
 
 
 def _mac(secret: str, drug: str, event: str, expires: int) -> str:
@@ -58,12 +121,11 @@ def _mac(secret: str, drug: str, event: str, expires: int) -> str:
 
 def mint_pair_token(drug: str, event: str, ttl_seconds: int | None = None,
                     now: float | None = None) -> str:
-    """Return a token authorising one pair, or "" when no secret is set.
+    """Return a token authorising one pair, or "" when the endpoint is off.
 
-    An empty result is not an error the caller has to handle: the endpoint
-    refuses to run without a secret, so the page simply renders a panel whose
-    first request is answered with 503 and a message naming the missing
-    variable.
+    Empty only in production with no secret configured; the page then renders
+    a panel whose first request is answered with 503 and a message naming the
+    missing variable. In development the token is always minted.
     """
     secret = _secret()
     if not secret:
