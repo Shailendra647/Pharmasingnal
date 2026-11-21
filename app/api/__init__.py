@@ -426,12 +426,37 @@ def signal_detail_page(signal_id: int):
     # pair, readable only from this page's HTML.
     from app.api import protection
 
+    # The 2x2 cells link here: one masked, paginated page of the reports behind
+    # the selected cell (?cell=a&page=2), read with the signal's own mode.
+    drill = service.get_case_cell(
+        detail,
+        cell=request.args.get("cell", "a"),
+        page=request.args.get("page", 1),
+    )
+
     return render_template(
         "signal.html", signal=detail,
         corpus=service.get_corpus_facts(),
+        drill=drill,
         investigation_token=protection.mint_pair_token(
             detail["drug"], detail["event"]),
         active_nav="signals")
+
+
+@pages_bp.get("/changes")
+def changes_page():
+    # The quarterly refresh report: a read-only diff between the two latest
+    # loaded quarters, from stored scores and dossier fingerprints.
+    from app.services.changes_service import ChangesService
+
+    report = ChangesService(
+        current_app.config["DATABASE_URL"]).refresh_report()
+    return render_template(
+        "changes.html",
+        report=report,
+        corpus=_signal_service().get_corpus_facts(),
+        active_nav="changes",
+    )
 
 
 @pages_bp.get("/dossiers/<int:copy_id>")

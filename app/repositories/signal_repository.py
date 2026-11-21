@@ -187,6 +187,79 @@ def export_signals(conn, *, drug: str | None = None, event: str | None = None,
     return rows, total
 
 
+CASE_CELL_KEYS = ("a", "b", "c", "d")
+
+
+def case_cell_rows(conn, drug: str, event: str, cell: str, *,
+                   primary_suspect_mode: bool = False,
+                   limit: int = 25, offset: int = 0) -> list[dict[str, Any]]:
+    """One page of the reports behind a 2x2 cell.
+
+    Each cell is defined by the same predicates the engine counts: the drug's
+    presence (respecting the analysis mode's role filter) and the reaction's
+    presence on a current report version. Ordering by case_id keeps the pages
+    stable while reports are added; the identifier itself is masked before it
+    leaves the service layer.
+    """
+    if cell not in CASE_CELL_KEYS:
+        raise ValueError(f"unknown 2x2 cell: {cell!r}")
+
+    # Constant SQL only — the role list and the cell predicate never carry
+    # caller input; drug and event travel as bound parameters.
+    role_filter = " AND cd.role IN ('PS', 'SUS')" if primary_suspect_mode else ""
+    drug_exists = (
+        "EXISTS (SELECT 1 FROM case_drugs cd"
+        " WHERE cd.primaryid = c.primaryid"
+        f" AND cd.drug_normalized = %(drug)s{role_filter})"
+    )
+    drug_missing = (
+        "NOT EXISTS (SELECT 1 FROM case_drugs cd"
+        " WHERE cd.primaryid = c.primaryid"
+        f" AND cd.drug_normalized = %(drug)s{role_filter})"
+    )
+    event_exists = (
+        "EXISTS (SELECT 1 FROM case_events ce"
+        " WHERE ce.primaryid = c.primaryid AND ce.event_term = %(event)s)"
+    )
+    event_missing = (
+        "NOT EXISTS (SELECT 1 FROM case_events ce"
+        " WHERE ce.primaryid = c.primaryid AND ce.event_term = %(event)s)"
+    )
+    predicate = {
+        "a": f"{drug_exists} AND {event_exists}",
+        "b": f"{drug_exists} AND {event_missing}",
+        "c": f"{drug_missing} AND {event_exists}",
+        "d": f"{drug_missing} AND {event_missing}",
+    }[cell]
+
+    roles_sql = ""
+    if cell in ("a", "b"):
+        roles_sql = (
+            ", (SELECT string_agg(DISTINCT cd.role, ', ')"
+            " FROM case_drugs cd WHERE cd.primaryid = c.primaryid"
+            f" AND cd.drug_normalized = %(drug)s{role_filter}) AS roles"
+        )
+
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(
+            f"""
+            SELECT c.case_id, c.source_quarter, c.sex, c.age_years,
+                   c.country, c.reporter_type {roles_sql}
+            FROM cases c
+            WHERE c.is_current AND {predicate}
+            ORDER BY c.case_id, c.primaryid
+            LIMIT %(limit)s OFFSET %(offset)s
+            """,
+            {
+                "drug": drug.strip().upper(),
+                "event": event.strip().upper(),
+                "limit": max(1, int(limit)),
+                "offset": max(0, int(offset)),
+            },
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+
 def get_signal_by_id(conn, signal_id: int) -> dict[str, Any] | None:
     """Fetch complete signal details, sensitivity counterpart, and quarterly series."""
     with conn.cursor(cursor_factory=RealDictCursor) as cur:

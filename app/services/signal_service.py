@@ -13,6 +13,7 @@ from typing import Any
 from app.config import settings
 from app.repositories import signal_repository as repo
 from app.repositories.signal_repository import EXPORT_COLUMNS  # noqa: F401
+from app.services import case_drilldown
 from app.services.verdict_service import VerdictService
 
 SCIENTIFIC_DISCLAIMER = (
@@ -441,6 +442,53 @@ class SignalService:
         detail["verdict_view"] = bundle["headline"]
         detail["verdict_bundle"] = bundle
         return detail, 200
+
+    def get_case_cell(self, detail: dict[str, Any], *, cell: str = "a",
+                      page: int | str = 1,
+                      page_size: int = case_drilldown.PAGE_SIZE
+                      ) -> dict[str, Any]:
+        """One masked page of the reports behind a 2x2 cell of this signal.
+
+        Totals come from the stored row's own cells, so the page count agrees
+        with the arithmetic table even for the background cell (d), which is
+        never counted live. The rows themselves are read with the signal's own
+        mode, which is what the stored cells measured.
+        """
+        if cell not in case_drilldown.CELL_KEYS:
+            cell = "a"
+        try:
+            total = max(0, int(detail.get(cell) or 0))
+        except (TypeError, ValueError):
+            total = 0
+
+        pages = case_drilldown.page_count(total, page_size)
+        try:
+            page = max(1, int(page))
+        except (TypeError, ValueError):
+            page = 1
+        page = min(page, pages)
+
+        rows: list[dict[str, Any]] = []
+        if total:
+            conn = repo.connect(self.database_url)
+            try:
+                rows = repo.case_cell_rows(
+                    conn, detail["drug"], detail["event"], cell,
+                    primary_suspect_mode=bool(detail.get("primary_suspect_mode")),
+                    limit=page_size,
+                    offset=(page - 1) * page_size,
+                )
+            finally:
+                conn.close()
+
+        return case_drilldown.build_page(
+            cell,
+            counts={key: detail.get(key) for key in case_drilldown.CELL_KEYS},
+            total=total,
+            page=page,
+            page_size=page_size,
+            rows=[case_drilldown.present(row) for row in rows],
+        )
 
     @staticmethod
     def _robustness_checks(detail: dict[str, Any]) -> list[dict[str, Any]]:

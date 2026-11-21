@@ -15,6 +15,12 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 
+# Local preview scaffolding and generated images (never commit)
+.preview/
+.pgdata/
+artifacts/
+screenshots/
+
 # OS / editor
 .DS_Store
 .idea/

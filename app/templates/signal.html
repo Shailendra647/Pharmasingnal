@@ -219,6 +219,87 @@
   </details>
 </section>
 
+<section class="ds-section" id="case-drilldown" aria-labelledby="drilldown-title">
+  <h2 id="drilldown-title">Trace the 2&times;2 to reports</h2>
+  <p class="ds-prose">
+    Every cell in the table above is a set of FAERS report versions. Pick a cell to
+    read that set one page at a time, so the totals can be checked against the reports
+    rather than taken on trust. Identifiers are masked, exact ages become bands and
+    receipt dates stay at the quarter the report was loaded in &mdash; enough to audit
+    the arithmetic, not to re-identify anyone.
+  </p>
+
+  <nav class="ds-actions" aria-label="2×2 cell drilldown">
+    {% for c in drill.cells %}
+    <a href="{{ url_for('pages.signal_detail_page', signal_id=signal.signal_id, cell=c.key) }}"
+       {% if c.selected %}aria-current="page"{% endif %}>
+      {{ c.label }} <span class="ds-table__quarters">({{ c.count|number_format }})</span>
+    </a>
+    {% endfor %}
+  </nav>
+
+  <p class="ds-meta">
+    Cell {{ drill.cell }} &middot; {{ drill.label }}: {{ drill.note }}.
+    {{ drill.total|number_format }} report{{ '' if drill.total == 1 else 's' }}
+    {%- if drill.total %} &middot; page {{ drill.page }} of {{ drill.pages }}{% endif %}
+  </p>
+
+  {% if drill.rows %}
+  <div class="ds-table-wrap">
+    <table class="ds-table ds-table--compact" id="case-drilldown-table">
+      <caption>Masked reports behind cell {{ drill.cell }} ({{ drill.label|lower }})</caption>
+      <thead>
+        <tr>
+          <th scope="col">Report</th>
+          <th scope="col">Quarter</th>
+          <th scope="col">Age</th>
+          <th scope="col">Sex</th>
+          <th scope="col">Country</th>
+          <th scope="col">Reporter</th>
+          {% if drill.cell in ('a', 'b') %}
+          <th scope="col">Drug role</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in drill.rows %}
+        <tr>
+          <td><span class="ds-mono">{{ row.reference }}</span></td>
+          <td>{{ row.quarter }}</td>
+          <td>{{ row.age_band }}</td>
+          <td>{{ row.sex }}</td>
+          <td>{{ row.country }}</td>
+          <td>{{ row.reporter }}</td>
+          {% if drill.cell in ('a', 'b') %}
+          <td>{{ row.roles or '—' }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <nav class="ds-pagination" aria-label="Case drilldown pagination">
+    <span class="ds-meta">Page {{ drill.page }} of {{ drill.pages }}</span>
+    <span class="ds-pagination__links">
+      <a href="{{ url_for('pages.signal_detail_page', signal_id=signal.signal_id, cell=drill.cell, page=drill.page - 1) }}"
+         {% if not drill.has_prev %}aria-disabled="true"{% endif %} rel="prev">&larr; Previous</a>
+      <a href="{{ url_for('pages.signal_detail_page', signal_id=signal.signal_id, cell=drill.cell, page=drill.page + 1) }}"
+         {% if not drill.has_next %}aria-disabled="true"{% endif %} rel="next">Next &rarr;</a>
+    </span>
+  </nav>
+  {% else %}
+  <div class="ds-state">
+    <p class="ds-state__kicker">No reports in this cell</p>
+    <p class="ds-state__title">Cell {{ drill.cell }} is empty</p>
+    <p class="ds-state__body">
+      The stored row records no reports for {{ drill.label|lower }}, so there is nothing
+      to trace. An empty cell is a fact about this corpus, not evidence about the drug.
+    </p>
+  </div>
+  {% endif %}
+</section>
+
 <section class="ds-section" aria-labelledby="coevents-title">
   <h2 id="coevents-title">What else those reports mention</h2>
   <p class="ds-prose">
