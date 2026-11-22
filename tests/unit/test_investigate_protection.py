@@ -132,6 +132,26 @@ def test_development_generates_a_local_secret(tmp_path, monkeypatch):
     assert secret_file.read_text().strip() == stored
 
 
+def test_a_leftover_empty_secret_file_is_replaced(tmp_path, monkeypatch):
+    """An empty file holds no key, so it must not disable the endpoint."""
+    secret_file = tmp_path / ".investigation_secret"
+    secret_file.write_text("")
+    monkeypatch.setenv("INVESTIGATION_SECRET_FILE", str(secret_file))
+    monkeypatch.delenv("INVESTIGATION_TOKEN_SECRET", raising=False)
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setattr(protection, "_dev_secret", None)
+    _clear_settings_cache()
+    protection.reset()
+
+    token = mint_pair_token(DRUG, EVENT, ttl_seconds=60)
+    assert verify_pair_token(token, DRUG, EVENT)
+    assert len(secret_file.read_text().strip()) == 64
+    assert secret_file.stat().st_mode & 0o777 == 0o600
+    # The staging file is gone: the key is the only thing left behind.
+    assert [path.name for path in tmp_path.iterdir()] == [secret_file.name]
+
+
 # ---------------------------------------------------------------------------
 # the route
 # ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ import hmac
 import math
 import os
 import secrets
+import tempfile
 import threading
 import time
 from collections import OrderedDict
@@ -70,11 +71,14 @@ def _dev_secret_path() -> Path:
 def _local_dev_secret() -> str:
     """The generated development secret, created once on first use.
 
-    The exclusive create is the whole concurrency story: a key already on disk
-    belongs to an earlier run or another process and is never replaced, so
-    every process signs with the same one. Only a non-empty key is cached, so
-    a process that loses the create race reads the winner's key on its next
-    request instead of needing a restart.
+    The key is written to a private staging file and only then hard-linked into
+    place. `os.link` fails if the name exists, so exactly one process publishes
+    a key, and because the content is complete before the name appears no other
+    process can read a half-written one — a loser of the race reads the
+    winner's key immediately, with no polling and no restart. A file that is
+    present but empty holds no key worth keeping (an older version's artifact,
+    or a stray `touch`), so it is replaced atomically instead of disabling the
+    endpoint until someone deletes it by hand.
     """
     global _dev_secret
     with _dev_secret_lock:
@@ -83,18 +87,30 @@ def _local_dev_secret() -> str:
         path = _dev_secret_path()
         try:
             _dev_secret = path.read_text(encoding="utf-8").strip()
+            exists = True
         except FileNotFoundError:
             _dev_secret = ""
-        if not _dev_secret:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                pass          # another process created it; read it below
+            exists = False
+        if _dev_secret:
+            return _dev_secret
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, staging = tempfile.mkstemp(dir=str(path.parent),
+                                       prefix=f"{path.name}.")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(secrets.token_hex(32) + "\n")
+            if exists:
+                os.replace(staging, path)   # empty file: nothing to protect
             else:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fh.write(secrets.token_hex(32) + "\n")
-            _dev_secret = path.read_text(encoding="utf-8").strip()
+                try:
+                    os.link(staging, path)  # atomic create-if-absent
+                except FileExistsError:
+                    pass    # another process published a complete key first
+        finally:
+            if os.path.exists(staging):
+                os.unlink(staging)
+        _dev_secret = path.read_text(encoding="utf-8").strip()
         return _dev_secret
 
 
