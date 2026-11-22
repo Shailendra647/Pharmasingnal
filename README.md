@@ -417,8 +417,7 @@ installs the pinned [`requirements.txt`](requirements.txt), then copies only
 what the server imports at runtime — `app/`, `migrations/`, `scripts/`,
 `wsgi.py`, `gunicorn.conf.py` — and runs as an unprivileged user (uid 10001)
 under `/srv/pharmasignal`. Tests, docs, screenshots and raw downloads stay out
-(see [`.dockerignore`](.dockerignore)); the schedules and the working material
-are not part of a server image.
+(see [`.dockerignore`](.dockerignore)).
 
 ```bash
 docker build -t pharmasignal .
@@ -431,29 +430,26 @@ docker run --rm -p 8000:8000 \
   pharmasignal
 ```
 
-Configuration arrives as environment variables only. Nothing is baked into a
-layer, and the process never needs to write to its own tree — so `data/processed`
-(a path the pipeline and the refresh reports write to) has to be a mounted
-volume, and the FAERS raw archive can be one too if you want re-ingests to skip
-the download.
+Configuration arrives as environment variables only; nothing is baked into a
+layer. The container writes nothing to its own tree except the reports it
+generates: `PROCESSED_DATA_PATH` (`data/processed`) is created on first write,
+so it works without a volume, but mount one there if those reports should
+outlive the container. Mount `FAERS_DATA_PATH` as well if re-ingests should
+reuse downloaded archives instead of downloading them again.
 
 ### Server settings (gunicorn)
 
-[`gunicorn.conf.py`](gunicorn.conf.py) is tuned for this workload rather than
-left at defaults, and every value is overridable:
+[`gunicorn.conf.py`](gunicorn.conf.py) is the source of truth for the worker
+class, thread count, worker recycling, graceful shutdown and logging, and it
+documents why each value is what it is. The settings that depend on the host —
+not on the app — are these:
 
-| Setting | Env var | Default | Why |
+| Setting | Env var | Default | Why it matters here |
 |---|---|---|---|
-| worker class | — | `gthread` | every request blocks on PostgreSQL, so threads keep a process busy while it waits |
-| workers | `WEB_CONCURRENCY` | `min(4, max(2, cpus // 2))` | depends on the machine |
-| threads | `WEB_THREADS` | `4` | concurrency for I/O-bound page renders |
-| timeout | `WEB_TIMEOUT` | `90` (seconds) | `/data-quality` measures up to 54 s cold on the full corpus; gunicorn's 30 s default would kill legitimate responses |
-| graceful timeout | `WEB_GRACEFUL_TIMEOUT` | `30` | lets in-flight pages finish on deploy |
-| keepalive | `WEB_KEEPALIVE` | `5` | |
-| worker recycling | `WEB_MAX_REQUESTS` / `WEB_MAX_REQUESTS_JITTER` | `2000` / `200` | caps any slow leak in the per-process caches and connection pool |
+| timeout | `WEB_TIMEOUT` | `90` (seconds) | `/data-quality` measures up to 54 s cold on the full corpus; gunicorn's 30 s default would kill that response |
+| workers | `WEB_CONCURRENCY` | `min(4, max(2, cpus // 2))` | set it to the machine, and remember it multiplies the connection budget below |
 | bind | `BIND`, else `PORT` | `0.0.0.0:8000` | `PORT` is what the image and its healthcheck use |
-| trusted proxies | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | set it to your reverse proxy's address when that is not loopback |
-| log level | `LOG_LEVEL` | `info` | access and error logs go to stdout/stderr for the platform to collect |
+| proxy trust | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | set it to the reverse proxy's address when that is not loopback, and pair it with `TRUST_PROXY_HEADERS=1` so the app's rate limits see the same client address |
 
 `preload_app` is deliberately off: each worker builds its own connection pool
 and caches on first use, and preloading would fork a shared connection across
@@ -474,21 +470,22 @@ production entry point.
 | `DATABASE_URL` | **yes** | `postgresql://localhost:5432/pharmasignal` | append `?sslmode=require` for a managed instance that mandates TLS |
 | `INVESTIGATION_TOKEN_SECRET` | **yes in production** | falls back to `ADMIN_API_KEY`, else disabled | signs the page tokens for `/api/investigate`; empty means that route answers `503` |
 | `ENVIRONMENT` | **yes, set it to `production`** | `development` | production never generates a development secret, and the doctor treats a missing one as a `FAIL` |
-| `ADMIN_API_KEY` | for the refresh API | empty (routes `503`) | shared secret for `/api/admin/*`; also serves as the investigation secret when that one is unset |
+| `ADMIN_API_KEY` | for `/api/admin/*` (the refresh API) | empty (routes `503`) | shared secret for the admin routes; also serves as the investigation secret when that one is unset |
 | `PORT` | usually set by the platform | `8000` | bind port, and what the healthcheck probes |
+| `TRUST_PROXY_HEADERS` | behind a proxy | `0` | set to `1` so rate limits key off the first `X-Forwarded-For` hop instead of the proxy address |
+| `PROCESSED_DATA_PATH` | recommended | `data/processed` | data-quality and refresh reports; mount a volume to keep them across containers |
 | `FAERS_DATA_PATH` | for ingestion | `data/raw/FAERS` | where quarterly archives are downloaded and extracted |
-| `PROCESSED_DATA_PATH` | recommended | `data/processed` | data-quality and refresh reports; give it a writable volume |
-| `DB_POOL_MIN` / `DB_POOL_MAX` | no | `1` / `10` | see the connection budget above |
-| `WEB_CONCURRENCY` / `WEB_THREADS` / `WEB_TIMEOUT` | no | derived / `4` / `90` | see the gunicorn table |
-| `TRUST_PROXY_HEADERS` | behind a proxy | `0` | set to `1` so rate limits key off the first `X-Forwarded-For` hop instead of the proxy address; pair it with `FORWARDED_ALLOW_IPS` |
-| `INVESTIGATE_TOKEN_TTL` | no | `3600` | lifetime of a minted pair token, in seconds |
-| `INVESTIGATE_RATE_PER_MINUTE` / `INVESTIGATE_BURST` / `INVESTIGATE_MAX_CONCURRENT` | no | `10` / `3` / `2` | per-client budget and the global in-flight cap |
-| `FAERS_QUARTERS` | recommended | `2024q1`–`2025q4` | the default scope for pipeline commands |
 
-`.env.example` documents the same contract with the phase-specific extras (LLM
-and embedding keys). Copy it for local work; on a host, set the values in the
-platform's environment or secret store. Never commit them, and never pass them
-as build arguments — the doctor prints key *names*, never values.
+The tuning knobs are documented where they are read rather than repeated here:
+the connection pool (`DB_POOL_MIN`/`DB_POOL_MAX`, `1`/`10`) in
+[`app/repositories/pool.py`](app/repositories/pool.py), the remaining `WEB_*`
+settings in [`gunicorn.conf.py`](gunicorn.conf.py), and the investigation limits
+(`INVESTIGATE_TOKEN_TTL` `3600`, `10` calls per minute, burst `3`, `2` in
+flight), `FAERS_QUARTERS` (`2024q1`–`2025q4`) and the Phase 4 LLM and embedding
+keys in [`.env.example`](.env.example). Copy that file for local work; on a host,
+set the values in the platform's environment or secret store. Never commit them,
+and never pass them as build arguments — the doctor prints key *names*, never
+values.
 
 ### Health and readiness
 
@@ -497,7 +494,8 @@ Two probes, answering different questions, both on the app itself:
 - **`GET /healthz`** — liveness. One JSON body, no database involved. It answers
   `{"status": "ok", "service": "pharmasignal-api"}` as long as the worker can
   serve a request, so a database blip never restarts a healthy process.
-- **`GET /readyz`** — readiness. One `SELECT 1` on a fresh connection: `200`
+- **`GET /readyz`** — readiness. One `SELECT 1` on a pooled connection, opened
+  and returned straight away: `200`
   `{"status": "ready", "database": "ok"}`, or `503`
   `{"status": "not ready", "database": "unavailable", "error": ...}`. It never
   runs a page query, and it is what a load balancer should route on: while
@@ -542,10 +540,10 @@ jobs, run in the same image with the CMD overridden — not in the web container
 
 ```bash
 # 1. Download quarterly FAERS archives into FAERS_DATA_PATH, extracted
-python scripts/download_faers.py --quarters 2024q1,2024q2,2024q3,2024q4
+python scripts/download_faers.py
 
 # 2. Parse, validate, dedupe across quarters, normalize, load
-python scripts/run_ingestion.py --quarters 2024q1,2024q2,2024q3,2024q4
+python scripts/run_ingestion.py
 
 # 3. Recompute the PRR/ROR screen over the loaded background
 python scripts/compute_signals.py --mode both --min-cases 3
@@ -557,10 +555,16 @@ python scripts/ingest_labels.py
 python scripts/precompute_dossiers.py
 ```
 
+Steps 1 and 2 default to `FAERS_QUARTERS` (`2024q1`–`2025q4`), so the corpus in
+this README is the no-argument default; pass `--quarters` to load a subset.
+[docs/runbooks/corpus-load.md](docs/runbooks/corpus-load.md) is the operator's
+runbook for this step, including a load that is interrupted part-way.
+
 After that, a new quarter is one command:
-[`refresh_quarter.py`](scripts/refresh_quarter.py) downloads, ingests,
-recomputes, re-checks label concordance and precomputes dossiers, verifying each
-stage before the next and writing a report to `data/processed/`. Ingestion takes
+[`refresh_quarter.py`](scripts/refresh_quarter.py) downloads, ingests, recomputes
+the screen, then re-runs the label-concordance, regime, quarterly-profile and
+confounding audits and precomputes dossiers, verifying each stage before the
+next and writing a report to `data/processed/`. Ingestion takes
 a single-writer advisory lock, so never run two ingestion or refresh jobs at
 once; long loads belong in a job runner with a generous timeout, not in a request.
 
@@ -580,9 +584,11 @@ curl -fsS http://<host>/readyz           # {"status": "ready", "database": "ok"}
 curl -fsS -o /dev/null -w '%{http_code}\n' http://<host>/signals
 ```
 
-`/api/investigate` answers `503` until `INVESTIGATION_TOKEN_SECRET` (or
-`ADMIN_API_KEY`) is set, and `400` — not `503` — once it is enabled and the
-request is missing its parameters. `python scripts/doctor.py` inside the same
+`/api/investigate` validates its parameters before it looks at configuration, so
+a request missing `drug` or `event` answers `400` even while the route is
+disabled. With both present it answers `503` until `INVESTIGATION_TOKEN_SECRET`
+(or `ADMIN_API_KEY`) is set, and `401` when it is enabled and the caller's token
+is missing or expired. `python scripts/doctor.py` inside the same
 environment is the fastest way to see the interpreter, the configuration, the
 migration state and the investigation gate in one pass.
 
