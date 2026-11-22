@@ -396,6 +396,196 @@ The first of those two detectors is now automated: [`app/statistics/regime.py`](
 
 **Measured on the live 8-quarter database (2025q4 evaluation, 1,000 candidates, 22s):** 11 flags — 2 bulk + 9 notoriety ramps. The bulk detector independently re-discovered **DAPAGLIFLOZIN/DEATH** (608 cases in 2025q4 vs baseline median 28, 95% single-event) — the artifact the manual next-tier investigation caught by hand — plus TYLENOL/EXPOSURE DURING PREGNANCY (1,357 vs 90, 86% single-event, baseline 24%). The ramp flags are device/manufacturer-reporting and GLP-1/administration categories (OMNITROPE device issues, TRULICITY vomiting/impaired gastric emptying, BIMZELX hidradenitis, INFLIXIMAB overdose, ESTRADIOL device adhesion) — exactly the notoriety-prone classes, each with its share metrics recorded. Screening judgments only, never causality or risk (spec §5); thresholds are recorded under `parameters` in every report so a flag can be audited after the fact.
 
+## Deployment
+
+Nothing in the deployment path is Python-host specific: the app is a plain WSGI
+application, the image runs it under gunicorn, and the only external service is
+PostgreSQL. Any container host with a reachable port and a managed PostgreSQL
+instance works.
+
+The order below is the order a first deploy actually needs: build the image, set
+the server options and the environment, point the platform's healthcheck at
+`/readyz`, apply migrations, then load the corpus. A deploy that stops after
+migrations gives you working pages over empty tables — the schema is there, the
+numbers are not.
+
+### The image
+
+[`Dockerfile`](Dockerfile) is a `python:3.12-slim` image with no build
+toolchain: `psycopg2-binary` ships its own libpq and nothing here compiles. It
+installs the pinned [`requirements.txt`](requirements.txt), then copies only
+what the server imports at runtime — `app/`, `migrations/`, `scripts/`,
+`wsgi.py`, `gunicorn.conf.py` — and runs as an unprivileged user (uid 10001)
+under `/srv/pharmasignal`. Tests, docs, screenshots and raw downloads stay out
+(see [`.dockerignore`](.dockerignore)); the schedules and the working material
+are not part of a server image.
+
+```bash
+docker build -t pharmasignal .
+
+docker run --rm -p 8000:8000 \
+  -e DATABASE_URL="postgresql://user:pass@db-host:5432/pharmasignal?sslmode=require" \
+  -e INVESTIGATION_TOKEN_SECRET="$(openssl rand -hex 32)" \
+  -e ENVIRONMENT=production \
+  -v "$PWD/data/reference:/srv/pharmasignal/data/reference:ro" \
+  pharmasignal
+```
+
+Configuration arrives as environment variables only. Nothing is baked into a
+layer, and the process never needs to write to its own tree — so `data/processed`
+(a path the pipeline and the refresh reports write to) has to be a mounted
+volume, and the FAERS raw archive can be one too if you want re-ingests to skip
+the download.
+
+### Server settings (gunicorn)
+
+[`gunicorn.conf.py`](gunicorn.conf.py) is tuned for this workload rather than
+left at defaults, and every value is overridable:
+
+| Setting | Env var | Default | Why |
+|---|---|---|---|
+| worker class | — | `gthread` | every request blocks on PostgreSQL, so threads keep a process busy while it waits |
+| workers | `WEB_CONCURRENCY` | `min(4, max(2, cpus // 2))` | depends on the machine |
+| threads | `WEB_THREADS` | `4` | concurrency for I/O-bound page renders |
+| timeout | `WEB_TIMEOUT` | `90` (seconds) | `/data-quality` measures up to 54 s cold on the full corpus; gunicorn's 30 s default would kill legitimate responses |
+| graceful timeout | `WEB_GRACEFUL_TIMEOUT` | `30` | lets in-flight pages finish on deploy |
+| keepalive | `WEB_KEEPALIVE` | `5` | |
+| worker recycling | `WEB_MAX_REQUESTS` / `WEB_MAX_REQUESTS_JITTER` | `2000` / `200` | caps any slow leak in the per-process caches and connection pool |
+| bind | `BIND`, else `PORT` | `0.0.0.0:8000` | `PORT` is what the image and its healthcheck use |
+| trusted proxies | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | set it to your reverse proxy's address when that is not loopback |
+| log level | `LOG_LEVEL` | `info` | access and error logs go to stdout/stderr for the platform to collect |
+
+`preload_app` is deliberately off: each worker builds its own connection pool
+and caches on first use, and preloading would fork a shared connection across
+processes. That is also the connection budget — total connections to PostgreSQL
+are `workers × DB_POOL_MAX` (`DB_POOL_MIN`/`DB_POOL_MAX`, default `1`/`10`), and
+`/api/investigate` holds one for the duration of a call. Keep that product under
+the database's `max_connections`. Run one web container per machine rather than
+several behind one database, or lower `DB_POOL_MAX` to match.
+
+Do not use `scripts/run_api.py` in a deployment: that is Flask's development
+server (single process, no timeouts, no supervision). `wsgi:application` is the
+production entry point.
+
+### Required environment variables
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | **yes** | `postgresql://localhost:5432/pharmasignal` | append `?sslmode=require` for a managed instance that mandates TLS |
+| `INVESTIGATION_TOKEN_SECRET` | **yes in production** | falls back to `ADMIN_API_KEY`, else disabled | signs the page tokens for `/api/investigate`; empty means that route answers `503` |
+| `ENVIRONMENT` | **yes, set it to `production`** | `development` | production never generates a development secret, and the doctor treats a missing one as a `FAIL` |
+| `ADMIN_API_KEY` | for the refresh API | empty (routes `503`) | shared secret for `/api/admin/*`; also serves as the investigation secret when that one is unset |
+| `PORT` | usually set by the platform | `8000` | bind port, and what the healthcheck probes |
+| `FAERS_DATA_PATH` | for ingestion | `data/raw/FAERS` | where quarterly archives are downloaded and extracted |
+| `PROCESSED_DATA_PATH` | recommended | `data/processed` | data-quality and refresh reports; give it a writable volume |
+| `DB_POOL_MIN` / `DB_POOL_MAX` | no | `1` / `10` | see the connection budget above |
+| `WEB_CONCURRENCY` / `WEB_THREADS` / `WEB_TIMEOUT` | no | derived / `4` / `90` | see the gunicorn table |
+| `TRUST_PROXY_HEADERS` | behind a proxy | `0` | set to `1` so rate limits key off the first `X-Forwarded-For` hop instead of the proxy address; pair it with `FORWARDED_ALLOW_IPS` |
+| `INVESTIGATE_TOKEN_TTL` | no | `3600` | lifetime of a minted pair token, in seconds |
+| `INVESTIGATE_RATE_PER_MINUTE` / `INVESTIGATE_BURST` / `INVESTIGATE_MAX_CONCURRENT` | no | `10` / `3` / `2` | per-client budget and the global in-flight cap |
+| `FAERS_QUARTERS` | recommended | `2024q1`–`2025q4` | the default scope for pipeline commands |
+
+`.env.example` documents the same contract with the phase-specific extras (LLM
+and embedding keys). Copy it for local work; on a host, set the values in the
+platform's environment or secret store. Never commit them, and never pass them
+as build arguments — the doctor prints key *names*, never values.
+
+### Health and readiness
+
+Two probes, answering different questions, both on the app itself:
+
+- **`GET /healthz`** — liveness. One JSON body, no database involved. It answers
+  `{"status": "ok", "service": "pharmasignal-api"}` as long as the worker can
+  serve a request, so a database blip never restarts a healthy process.
+- **`GET /readyz`** — readiness. One `SELECT 1` on a fresh connection: `200`
+  `{"status": "ready", "database": "ok"}`, or `503`
+  `{"status": "not ready", "database": "unavailable", "error": ...}`. It never
+  runs a page query, and it is what a load balancer should route on: while
+  PostgreSQL is unreachable, stop sending traffic here instead of killing the
+  container.
+
+The image declares its own `HEALTHCHECK` against `/readyz` every 30 s, with a
+5 s timeout, 20 s start period and 3 retries. Point the platform's healthcheck
+at the same URL (`http://<host>:<PORT>/readyz`) and let the platform own
+liveness restarts.
+
+Readiness is not data: `/readyz` returns `200` on a freshly migrated, empty
+database. If the pages show zero cases after a deploy, the corpus has not been
+loaded — see below.
+
+### Migrations
+
+[`scripts/migrate.py`](scripts/migrate.py) applies `migrations/*.sql` in lexical
+order, each file in its own transaction, recording what ran in
+`schema_migrations`. It is idempotent, so run it on every deploy (and once
+before the first boot) and it will only apply what is new.
+
+```bash
+docker run --rm -e DATABASE_URL="postgresql://..." pharmasignal python scripts/migrate.py
+```
+
+The current set is eight files — `001_initial_schema` through
+`008_label_products`. `--test` targets `TEST_DATABASE_URL` instead, which is
+only for the test suite. [`scripts/create_databases.py`](scripts/create_databases.py)
+is a local-development convenience that creates the dev and test databases by
+connecting to the admin `postgres` database; on a managed instance the database
+already exists and the role may not have `CREATE DATABASE`, so skip it and run
+the migration directly.
+
+Apply migrations before starting new application code, and never run two
+migrations concurrently against the same database.
+
+### Loading the corpus
+
+A migrated database is empty; every page reads the corpus. These are one-off
+jobs, run in the same image with the CMD overridden — not in the web container.
+
+```bash
+# 1. Download quarterly FAERS archives into FAERS_DATA_PATH, extracted
+python scripts/download_faers.py --quarters 2024q1,2024q2,2024q3,2024q4
+
+# 2. Parse, validate, dedupe across quarters, normalize, load
+python scripts/run_ingestion.py --quarters 2024q1,2024q2,2024q3,2024q4
+
+# 3. Recompute the PRR/ROR screen over the loaded background
+python scripts/compute_signals.py --mode both --min-cases 3
+
+# 4. Optional but needed for label coverage: FDA SPL label chunks (DailyMed, network)
+python scripts/ingest_labels.py
+
+# 5. Optional: precompute the dossiers the signal-page panel serves
+python scripts/precompute_dossiers.py
+```
+
+After that, a new quarter is one command:
+[`refresh_quarter.py`](scripts/refresh_quarter.py) downloads, ingests,
+recomputes, re-checks label concordance and precomputes dossiers, verifying each
+stage before the next and writing a report to `data/processed/`. Ingestion takes
+a single-writer advisory lock, so never run two ingestion or refresh jobs at
+once; long loads belong in a job runner with a generous timeout, not in a request.
+
+Keep `FAERS_DATA_PATH` on a volume if you plan to re-ingest — the extracted
+archives are the bulk of the storage and are cheap to reuse. The SIDER
+reference files (label-concordance validation, ~1,300 drugs) are **not** in the
+repository or the image: mount them read-only at
+`/srv/pharmasignal/data/reference` as in the `docker run` example. Without them
+the app still runs and every label check reports `unknown` rather than guessing,
+and the concordance refresh stage is skipped instead of failed.
+
+### Smoke test after deploying
+
+```bash
+curl -fsS http://<host>/healthz          # {"status": "ok", ...}
+curl -fsS http://<host>/readyz           # {"status": "ready", "database": "ok"}
+curl -fsS -o /dev/null -w '%{http_code}\n' http://<host>/signals
+```
+
+`/api/investigate` answers `503` until `INVESTIGATION_TOKEN_SECRET` (or
+`ADMIN_API_KEY`) is set, and `400` — not `503` — once it is enabled and the
+request is missing its parameters. `python scripts/doctor.py` inside the same
+environment is the fastest way to see the interpreter, the configuration, the
+migration state and the investigation gate in one pass.
+
 ## Documentation
 
 - `docs/plans/01-repository-assessment-and-gap-analysis.md`
@@ -403,4 +593,4 @@ The first of those two detectors is now automated: [`app/statistics/regime.py`](
 - `docs/plans/03-dependency-plan.md`
 - `docs/plans/04-database-migration-plan.md`
 
-(README grows per spec §57 as phases land: methodology, limitations, installation, running the pipeline, tests, deployment.)
+(README grows per spec §57 as phases land: methodology, limitations, installation, running the pipeline, tests. Deployment is covered above.)
