@@ -145,13 +145,12 @@ def dossier_changes(conn, limit: int) -> list[dict[str, Any]]:
                        ) AS copies
                 FROM investigation_dossier_copies
             )
-            SELECT n.drug, n.event, n.mode, n.investigation_type, n.id,
-                   n.status, n.computed_at, n.copies,
+            SELECT n.drug, n.event, n.mode, n.id, n.status, n.computed_at,
+                   n.copies,
                    n.corpus_revision AS latest_corpus_revision,
                    p.corpus_revision AS previous_corpus_revision,
                    n.figures_fingerprint AS latest_figures,
-                   p.figures_fingerprint AS previous_figures,
-                   p.id AS previous_id, p.computed_at AS previous_computed_at
+                   p.figures_fingerprint AS previous_figures
             FROM ranked n
             JOIN ranked p
               ON p.drug = n.drug AND p.event = n.event AND p.mode = n.mode

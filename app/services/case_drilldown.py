@@ -87,7 +87,7 @@ def present(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def page_count(total: int, page_size: int = PAGE_SIZE) -> int:
-    return max(1, math.ceil(total / page_size)) if total else 1
+    return max(1, math.ceil(total / page_size))
 
 
 def build_page(cell: str, *, counts: dict[str, Any], total: int,
@@ -104,7 +104,6 @@ def build_page(cell: str, *, counts: dict[str, Any], total: int,
             {
                 "key": item["key"],
                 "label": item["label"],
-                "note": item["note"],
                 "count": int(counts.get(item["key"]) or 0),
                 "selected": item["key"] == cell,
             }
@@ -112,7 +111,6 @@ def build_page(cell: str, *, counts: dict[str, Any], total: int,
         ],
         "total": total,
         "page": page,
-        "page_size": page_size,
         "pages": pages,
         "has_prev": page > 1,
         "has_next": page < pages,

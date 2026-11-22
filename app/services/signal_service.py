@@ -456,10 +456,8 @@ class SignalService:
         """
         if cell not in case_drilldown.CELL_KEYS:
             cell = "a"
-        try:
-            total = max(0, int(detail.get(cell) or 0))
-        except (TypeError, ValueError):
-            total = 0
+        # The stored 2x2 cells are integers; None (an unscored cell) counts 0.
+        total = max(0, int(detail.get(cell) or 0))
 
         pages = case_drilldown.page_count(total, page_size)
         try:

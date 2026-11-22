@@ -123,12 +123,10 @@ class ChangesService:
         generated = datetime.now(timezone.utc)
         report: dict[str, Any] = {
             "available": comparisons_available,
-            "generated_at": generated.isoformat(timespec="seconds"),
             "generated_display": generated.strftime("%d %B %Y %H:%M UTC"),
             "quarters": {
                 "previous": quarters[-2] if comparisons_available else None,
                 "latest": quarters[-1] if quarters else None,
-                "loaded": quarters,
             },
             "refresh": refresh,
             "thresholds": {
@@ -190,7 +188,6 @@ class ChangesService:
                 "drug": candidate["drug"],
                 "event": candidate["event"],
                 "pooled_prr": pooled_prr,
-                "prr_screen": bool(candidate.get("prr_screen")),
                 "previous_a": previous_row["a"],
                 "latest_a": latest_row["a"],
                 "previous_prr": previous_row["prr"],
