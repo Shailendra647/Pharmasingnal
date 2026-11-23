@@ -152,6 +152,117 @@ def test_a_leftover_empty_secret_file_is_replaced(tmp_path, monkeypatch):
     assert [path.name for path in tmp_path.iterdir()] == [secret_file.name]
 
 
+# A cold interpreter that waits for the parent's go file, then holds its key
+# generation for `stagger` seconds. The hold is what makes the race real: by
+# the time the first process publishes, the second has already read the path as
+# missing and is inside its own publish step. Without it the loser could simply
+# arrive after the winner finished, which proves nothing.
+_COLD_START_CHILD = r'''
+import os
+import sys
+import time
+
+from app.api import protection
+
+ready_path, go_path, stagger = sys.argv[1], sys.argv[2], float(sys.argv[3])
+open(ready_path, "w").close()
+deadline = time.time() + 30
+while not os.path.exists(go_path) and time.time() < deadline:
+    time.sleep(0.001)
+
+real_token_hex = protection.secrets.token_hex
+
+def staggered(nbytes):
+    time.sleep(stagger)
+    return real_token_hex(nbytes)
+
+protection.secrets.token_hex = staggered
+
+print(protection._local_dev_secret())
+'''
+
+
+def test_two_cold_processes_agree_on_one_key_and_leave_no_staging(tmp_path):
+    """The create race, with real processes on a real filesystem.
+
+    `_local_dev_secret` publishes the key by hard-linking a complete staging
+    file: exactly one process wins the link, and the loser must read that same
+    key rather than a half-written one. Neither may leave a staging file
+    behind, or a later reader would find a second, different key on disk.
+
+    Skips where the regression cannot be exercised: no second interpreter to
+    start, or no hard links on this filesystem.
+    """
+    import os
+    import subprocess
+    import sys
+    import time
+
+    if not hasattr(os, "link"):
+        pytest.skip("os.link is unavailable on this platform")
+
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    secret_file = secrets_dir / ".investigation_secret"
+
+    # Prove hard links work here before asking the children to publish a key.
+    probe = tmp_path / "link-probe"
+    probe.write_text("x")
+    try:
+        os.link(probe, tmp_path / "link-probe-2")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"hard links are not available here: {exc}")
+    finally:
+        for path in (probe, tmp_path / "link-probe-2"):
+            path.unlink(missing_ok=True)
+
+    env = os.environ.copy()
+    env.update({
+        "INVESTIGATION_SECRET_FILE": str(secret_file),
+        "ENVIRONMENT": "development",
+        "PYTHONPATH": str(settings.PROJECT_ROOT),
+    })
+    env.pop("INVESTIGATION_TOKEN_SECRET", None)
+    env.pop("ADMIN_API_KEY", None)
+
+    sync = tmp_path / "sync"
+    sync.mkdir()
+    go = sync / "go"
+    try:
+        children = [
+            subprocess.Popen(
+                [sys.executable, "-c", _COLD_START_CHILD,
+                 str(sync / f"ready-{n}"), str(go), str(stagger)],
+                cwd=str(settings.PROJECT_ROOT), env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            # One publishes first, the other second: a fixed order, not a
+            # coin flip, so the loser's behaviour is deterministic.
+            for n, stagger in ((1, 0.2), (2, 0.5))
+        ]
+    except OSError as exc:      # no second interpreter available here
+        pytest.skip(f"cannot start a second interpreter: {exc}")
+
+    # Both are parked just before the secret call; release them together.
+    deadline = time.time() + 30
+    while time.time() < deadline and len(list(sync.glob("ready-*"))) < 2:
+        time.sleep(0.005)
+    go.write_text("")
+
+    outputs = [child.communicate(timeout=60) for child in children]
+    for child, (_, stderr) in zip(children, outputs):
+        assert child.returncode == 0, stderr
+    keys = [stdout.strip() for stdout, _ in outputs]
+
+    assert all(len(key) == 64 for key in keys), keys
+    assert keys[0] == keys[1], "two cold processes signed with different keys"
+    assert secret_file.read_text().strip() == keys[0]
+    assert secret_file.stat().st_mode & 0o777 == 0o600
+    # mkstemp names the staging file `<secret>.<random>`, so any leftover shows
+    # up as a second entry; a complete run leaves only the key.
+    assert [path.name for path in secrets_dir.iterdir()] == [secret_file.name]
+
+
 # ---------------------------------------------------------------------------
 # the route
 # ---------------------------------------------------------------------------
