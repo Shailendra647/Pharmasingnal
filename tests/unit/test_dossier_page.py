@@ -7,6 +7,7 @@ opened the signal page and has no JavaScript running.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -134,6 +135,21 @@ def test_a_saved_copy_renders_its_gates_figures_and_provenance(client):
     # It is a print view.
     assert "Print / save as PDF" in html
     assert "changed since this copy was computed" not in html
+
+
+def test_the_cite_block_carries_the_copy_s_own_identifiers(client):
+    response = _render(client, _copy())
+    html = " ".join(response.get_data(as_text=True).split())
+
+    assert "Cite this page" in html
+    assert "Corpus release" in html and "FAERS 2024q1\u20132025q4" in html
+    assert "figures-1" in html
+    # The copy's own check time, not today's page load.
+    assert "2026-11-19T12:00:00+00:00" in html
+    assert "@misc{pharmasignal_dossier_7," in html
+    assert "checked 2026-11-19T12:00:00+00:00" in html
+    assert 'id="copy-bibtex"' in html
+    assert re.search(r"retrieved \d{4}-\d{2}-\d{2}", html), html
 
 
 def test_a_copy_whose_inputs_moved_says_so_and_names_the_failing_gate(client):

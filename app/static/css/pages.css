@@ -616,6 +616,11 @@
   margin: var(--s-2) 0;
 }
 
+/* A BibTeX entry is copied verbatim; one click selects the whole thing. */
+.ds-bibtex {
+  user-select: all;
+}
+
 .ds-actions {
   display: flex;
   gap: var(--s-4);

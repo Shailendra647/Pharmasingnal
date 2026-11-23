@@ -1,0 +1,24 @@
+{# The identifiers behind the figures on this page, plus a copyable entry.
+   Included by signal.html and dossier.html; both pass `citation`. #}
+<p class="ds-prose">
+  Quote these identifiers with any figure you take from this page. The figures
+  fingerprint changes when a stored figure changes, so a later reader can tell
+  whether the numbers still match; the corpus release and retrieval date say
+  which background they were measured against.
+</p>
+<dl class="ds-provenance">
+  <dt>Figures fingerprint</dt>
+  <dd class="ds-mono ds-provenance__hash">{{ citation.fingerprint }}</dd>
+  <dt>Corpus release</dt>
+  <dd class="ds-mono">{{ citation.corpus_release }}</dd>
+  {% if citation.checked_at %}
+  <dt>Figures checked</dt>
+  <dd class="ds-mono">{{ citation.checked_at }}</dd>
+  {% endif %}
+  <dt>Retrieved</dt>
+  <dd class="ds-mono">{{ citation.retrieved_on }}</dd>
+</dl>
+<pre class="ds-formula ds-bibtex" id="bibtex">{{ citation.bibtex }}</pre>
+<div class="ds-actions ds-no-print">
+  <button class="ds-btn" type="button" id="copy-bibtex" data-target="bibtex">Copy BibTeX</button>
+</div>

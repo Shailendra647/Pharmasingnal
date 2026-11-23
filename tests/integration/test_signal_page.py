@@ -212,6 +212,45 @@ def test_page_offers_citation_and_download(client, test_db_url):
     assert f"/drugs/{DRUG}" in html and f"/events/{EVENT}" in html
 
 
+def test_cite_block_quotes_the_stored_fingerprint_and_release(client, test_db_url):
+    """The block must be re-checkable: same fingerprint as the stored row, and
+    the release the page actually measured against."""
+    from psycopg2.extras import RealDictCursor
+
+    from app.repositories.dossier_repository import (
+        FINGERPRINT_COLUMNS, figures_fingerprint)
+    from app.repositories.signal_repository import corpus_facts
+
+    html = _page(client, test_db_url)
+    signal_id = _signal_id(test_db_url)
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                f"SELECT {', '.join(FINGERPRINT_COLUMNS)} FROM signal_scores "
+                "WHERE signal_id = %s", (signal_id,))
+            fingerprint = figures_fingerprint(dict(cur.fetchone()))
+        # The same facts the route prints from: the stored margins when they
+        # exist, the live count otherwise.
+        quarters = corpus_facts(conn)["quarters"]
+    finally:
+        conn.close()
+    first, last = quarters[0], quarters[-1]
+
+    assert "Cite this page" in html
+    assert "Figures fingerprint" in html and fingerprint in html
+    assert f"FAERS {first}–{last}" in html
+    assert "Corpus release" in html
+    # The Biblatex/BibTeX entry carries the same identifiers, the permalink and
+    # the retrieval date, and is offered as a copy button.
+    assert f"@misc{{pharmasignal_signal_{signal_id}," in html
+    assert f"figures fingerprint {fingerprint}" in html
+    assert ("\\url{http://localhost/signals/" + str(signal_id) + "}") in html
+    assert 'id="bibtex"' in html and 'id="copy-bibtex"' in html
+    assert re.search(r"retrieved \d{4}-\d{2}-\d{2}", html), html
+
+
 def test_investigation_panel_carries_a_token_for_this_pair(client, test_db_url):
     """The panel's fetch is gated: the page must mint a token for this pair,
     or the auto-run arrives unauthenticated and gets a 401."""

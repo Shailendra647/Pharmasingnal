@@ -435,9 +435,26 @@ def signal_detail_page(signal_id: int):
         page=request.args.get("page", 1),
     )
 
+    # The citation block quotes the same fingerprint a stored dossier is keyed
+    # on, so a reader can compare this page's figures with the dossier's.
+    from app.repositories.dossier_repository import figures_fingerprint
+    from app.services.citation import signal_citation
+
+    corpus = service.get_corpus_facts()
+    citation = signal_citation(
+        drug=detail["drug"],
+        event=detail["event"],
+        signal_id=detail["signal_id"],
+        fingerprint=figures_fingerprint(detail),
+        corpus=corpus,
+        url=request.base_url,
+        primary_suspect=bool(detail.get("primary_suspect_mode")),
+    )
+
     return render_template(
         "signal.html", signal=detail,
-        corpus=service.get_corpus_facts(),
+        corpus=corpus,
+        citation=citation,
         drill=drill,
         investigation_token=protection.mint_pair_token(
             detail["drug"], detail["event"]),
@@ -474,10 +491,26 @@ def dossier_page(copy_id: int):
         current_app.config["DATABASE_URL"]).published(copy_id)
     if not dossier:
         abort(404)
+
+    from app.services.citation import dossier_citation
+
+    corpus = _signal_service().get_corpus_facts()
+    computed_at = dossier.get("computed_at")
+    citation = dossier_citation(
+        dossier_id=dossier["id"],
+        drug=dossier["drug"],
+        event=dossier["event"],
+        fingerprint=dossier.get("figures_fingerprint") or "",
+        corpus=corpus,
+        url=request.base_url,
+        checked_at=(computed_at.isoformat(timespec="seconds")
+                    if hasattr(computed_at, "isoformat") else None),
+    )
     return render_template(
         "dossier.html",
         dossier=dossier,
-        corpus=_signal_service().get_corpus_facts(),
+        corpus=corpus,
+        citation=citation,
         active_nav="signals",
     )
 

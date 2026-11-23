@@ -341,7 +341,7 @@
 </section>
 
 <section class="ds-section" aria-labelledby="cite-title">
-  <h2 id="cite-title">Cite, share, download</h2>
+  <h2 id="cite-title">Cite this page</h2>
   <div class="ds-actions">
     <a href="/drugs/{{ signal.drug }}">{{ signal.drug }} profile</a>
     <a href="/events/{{ signal.event }}">{{ signal.event }} profile</a>
@@ -350,6 +350,8 @@
     <button class="ds-btn" type="button" id="copy-citation" data-target="citation">Copy citation</button>
   </div>
   <div class="ds-citation" id="citation">PharmaSignal. {{ signal.drug }} / {{ signal.event }}, signal #{{ signal.signal_id }}. FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }}, refreshed {% if corpus.refreshed_at %}{{ corpus.refreshed_at.strftime('%d %B %Y') }}{% else %}never{% endif %}. N = {{ corpus.cases_current|number_format }} reports. {{ request.base_url }}</div>
+
+  {% include "_cite_block.html" %}
 </section>
 {% endblock %}
 

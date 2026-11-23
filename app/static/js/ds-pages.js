@@ -108,19 +108,23 @@
       }
     }
 
-    var copy = document.getElementById("copy-citation");
-    if (copy && navigator.clipboard) {
-      copy.addEventListener("click", function () {
-        var target = document.getElementById(copy.getAttribute("data-target"));
+    // Any copy button names its source: "Copy citation" and "Copy BibTeX"
+    // share this, so the label it resets to is the one it started with.
+    var copiers = document.querySelectorAll("button[data-target]");
+    Array.prototype.forEach.call(copiers, function (button) {
+      if (!navigator.clipboard) return;
+      var label = button.textContent;
+      button.addEventListener("click", function () {
+        var target = document.getElementById(button.getAttribute("data-target"));
         if (!target) return;
         navigator.clipboard.writeText(target.textContent.trim()).then(function () {
-          copy.textContent = "Copied";
-          window.setTimeout(function () { copy.textContent = "Copy citation"; }, 2000);
+          button.textContent = "Copied";
+          window.setTimeout(function () { button.textContent = label; }, 2000);
         }).catch(function () {
-          copy.textContent = "Copy failed";
+          button.textContent = "Copy failed";
         });
       });
-    }
+    });
   }
 
   // A stored dossier's permalink is its print view: the button opens the same
