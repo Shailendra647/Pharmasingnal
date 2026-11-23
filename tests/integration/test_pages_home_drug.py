@@ -8,6 +8,7 @@ what it lists, but it may not invent a figure.
 from __future__ import annotations
 
 import re
+from unittest.mock import patch
 
 import psycopg2
 import pytest
@@ -133,11 +134,38 @@ def test_home_asks_the_question_and_reads_live_facts(client, test_db_url):
 
 
 def test_home_has_search_and_four_case_files(client):
+    """With a corpus loaded, home keeps its editorial case files and chips."""
     html = _html(client, "/")
     assert 'role="search"' in html and 'role="combobox"' in html
     assert html.count('class="ds-casefile"') == 4
     for pair in ("DAPAGLIFLOZIN", "DEPO-PROVERA", "DUPIXENT", "ORGOVYX"):
         assert f'href="/drugs/{pair}"' in html
+    assert 'class="ds-chips"' in html
+    assert "How to read this" in html
+
+
+def test_home_shows_only_the_search_box_without_a_corpus(client):
+    """An empty deploy must not offer the case files or chips: each one is a
+    /drugs or /events URL that would answer 404 until a corpus is loaded."""
+    empty = {
+        "cases_current": 0,
+        "quarters": [],
+        "quarter_first": None,
+        "quarter_last": None,
+        "refreshed_at": None,
+        "pairs": 0,
+        "screened_pairs": 0,
+        "screened_pairs_either": 0,
+    }
+    with patch("app.api._signal_service") as factory:
+        factory.return_value.get_corpus_facts.return_value = empty
+        html = _html(client, "/")
+
+    assert 'role="search"' in html and 'role="combobox"' in html
+    assert "No corpus loaded" in html
+    assert 'class="ds-casefile"' not in html
+    assert 'class="ds-chips"' not in html
+    assert 'href="/drugs/' not in html and 'href="/events/' not in html
     assert "How to read this" in html
 
 

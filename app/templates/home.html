@@ -48,6 +48,9 @@
       Suggestions come from the normalized vocabulary in the database. Arrow keys move,
       Enter opens, Escape closes.
     </p>
+    {% if corpus.cases_current %}
+    {# Only offer example links once there are reports behind them: before a
+       corpus is loaded every /drugs and /events URL is a 404. #}
     <p class="ds-chips">
       Try
       <a href="/drugs/DAPAGLIFLOZIN">DAPAGLIFLOZIN</a>
@@ -55,9 +58,11 @@
       <a href="/drugs/ORGOVYX">ORGOVYX</a>
       <a href="/events/MENINGIOMA">MENINGIOMA</a>
     </p>
+    {% endif %}
   </div>
 </section>
 
+{% if corpus.cases_current %}
 <section class="ds-section" aria-labelledby="case-files">
   <h2 id="case-files">Four case files</h2>
   <p class="ds-prose">
@@ -145,6 +150,7 @@
     </li>
   </ol>
 </section>
+{% endif %}
 
 <section class="ds-section" aria-labelledby="how-to-read">
   <h2 id="how-to-read">How to read this</h2>
