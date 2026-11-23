@@ -11,6 +11,7 @@ import io
 from functools import wraps
 from pathlib import Path
 from flask import Flask, Blueprint, current_app, jsonify, request, render_template, redirect, abort, url_for
+from werkzeug.exceptions import HTTPException
 
 from app.config import settings
 from app.services.system_service import SystemService
@@ -582,6 +583,27 @@ def _handle_404(exc: BaseException):
     return "<h1>404 Not Found</h1><p>The requested resource was not found.</p>", 404
 
 
+def _handle_http_exception(exc: HTTPException):
+    """Pass the status Werkzeug chose through instead of calling it a 500.
+
+    The catch-all `Exception` handler below would otherwise swallow every
+    HTTPException: a POST to a GET-only page (405), an oversized request body
+    (413) or a malformed one (400) would all be reported as server errors and
+    logged with a stack trace, which is wrong for the client and noise for the
+    operator. Flask resolves handlers along the exception's MRO, so HTTPException
+    is found before Exception and keeps its own code and headers — including
+    `Allow` on a 405.
+    """
+    if request.path.startswith("/api/"):
+        response = jsonify({"status": "error", "message": exc.description})
+        response.status_code = exc.code
+        allow = exc.get_response().headers.get("Allow")
+        if allow:
+            response.headers["Allow"] = allow
+        return response
+    return exc.get_response()
+
+
 def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     template_dir = Path(__file__).resolve().parents[1] / "templates"
     static_dir = Path(__file__).resolve().parents[1] / "static"
@@ -643,8 +665,17 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     app.register_blueprint(pages_bp)
     app.register_blueprint(probe_bp)
     app.register_error_handler(404, _handle_404)
+    app.register_error_handler(HTTPException, _handle_http_exception)
     app.register_error_handler(500, _handle_500)
     app.register_error_handler(Exception, _handle_500)
+
+    # Bound the request body the server will parse. Both POST routes take a
+    # handful of JSON fields, so anything larger is a mistake or an attempt to
+    # make the worker buffer memory before the auth check runs (the body is
+    # parsed before the token is examined). Werkzeug answers 413 past this.
+    # Assigned, not setdefault: Flask ships MAX_CONTENT_LENGTH = None, so a
+    # setdefault would leave the cap disabled.
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
     @app.after_request
     def _add_security_headers(response):

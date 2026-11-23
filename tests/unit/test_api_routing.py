@@ -239,3 +239,50 @@ def test_api_investigate_validation_and_execution(client):
             investigation_type="numeric_only",
         )
 
+
+# ---------------------------------------------------------------------------
+# Status codes the client sees for requests that never reach a view.
+# ---------------------------------------------------------------------------
+
+
+def test_wrong_method_is_405_not_500(client):
+    """A POST to a GET-only route is the client's mistake, not a server error.
+
+    The catch-all `Exception` error handler registered for `_handle_500` also
+    matched Werkzeug's HTTPException, so every 405 (and 400/413) was answered
+    as a 500 and logged with a stack trace. `_handle_http_exception` is more
+    specific in the MRO and must keep the original status and the Allow header.
+    """
+    res_page = client.post("/signals")
+    assert res_page.status_code == 405
+    assert "GET" in res_page.headers.get("Allow", "")
+    assert b"500" not in res_page.data
+
+    res_api = client.put("/api/signals")
+    assert res_api.status_code == 405
+    assert "GET" in res_api.headers.get("Allow", "")
+    assert res_api.get_json()["status"] == "error"
+
+    # A missing route still uses the dedicated 404 handler.
+    assert client.get("/does-not-exist").status_code == 404
+
+
+def test_oversized_body_is_413_not_buffered(client):
+    """The request body is bounded before any view parses it.
+
+    /api/investigate parses JSON before it checks the token, so without a cap
+    an unauthenticated client could make the worker buffer an arbitrarily
+    large body. Flask answers 413 past MAX_CONTENT_LENGTH; the API path must
+    answer JSON rather than Werkzeug's HTML page.
+    """
+    oversized = {"drug": "ATORVASTATIN", "event": "RHABDOMYOLYSIS",
+                 "pad": "x" * (128 * 1024)}
+    res = client.post("/api/investigate", json=oversized)
+    assert res.status_code == 413
+    assert res.get_json()["status"] == "error"
+
+    # A route that exists but does not accept the method is rejected by the
+    # router before the body is read; that status must stay 405, not 413 or 500.
+    res_page = client.post("/signals", data=b"x" * (128 * 1024))
+    assert res_page.status_code == 405
+
