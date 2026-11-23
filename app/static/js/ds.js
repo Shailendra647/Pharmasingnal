@@ -84,13 +84,19 @@
 
   function initReveal() {
     var nodes = document.querySelectorAll(".ds-reveal");
-    if (!nodes.length) return;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced || typeof window.IntersectionObserver !== "function") {
       nodes.forEach(function (node) {
         node.classList.add("is-in");
       });
       return;
+    }
+    var watched = [];
+    function watch(node) {
+      if (!node || !node.classList || !node.classList.contains("ds-reveal")) return;
+      if (node.classList.contains("is-in") || watched.indexOf(node) !== -1) return;
+      watched.push(node);
+      observer.observe(node);
     }
     var observer = new IntersectionObserver(
       function (entries) {
@@ -102,9 +108,33 @@
       },
       { rootMargin: "0px 0px -8% 0px", threshold: 0.05 }
     );
-    nodes.forEach(function (node) {
-      observer.observe(node);
-    });
+    nodes.forEach(watch);
+    // Charts are drawn by ds-pages.js after this file's DOMContentLoaded
+    // handler has run, so their containers receive .ds-reveal only later (and
+    // some of them already exist in the markup and merely gain the class).
+    // Without watching for both, a chart would keep the initial opacity: 0
+    // and never fade in — it would simply be invisible.
+    if (typeof window.MutationObserver === "function") {
+      var watcher = new MutationObserver(function (records) {
+        records.forEach(function (record) {
+          if (record.type === "attributes") {
+            watch(record.target);
+            return;
+          }
+          Array.prototype.forEach.call(record.addedNodes, function (node) {
+            if (!node.querySelectorAll) return;
+            watch(node);
+            Array.prototype.forEach.call(node.querySelectorAll(".ds-reveal"), watch);
+          });
+        });
+      });
+      watcher.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"]
+      });
+    }
   }
 
   window.DS = window.DS || {};
