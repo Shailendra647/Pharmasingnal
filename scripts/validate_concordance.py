@@ -482,12 +482,19 @@ def main(argv: list[str] | None = None) -> int:
     if not top_ns or any(n <= 0 for n in top_ns):
         parser.error("--top must be positive comma-separated integers")
 
-    if args.pairs:
-        label_pairs = load_pairs_file(Path(args.pairs))
-        indication_pairs = (load_pairs_file(Path(args.indications))
-                            if args.indications else set())
-    else:
-        label_pairs, indication_pairs = load_reference(Path(args.reference_dir))
+    # A missing reference is an operator problem with a printed remedy, not a
+    # crash: report it the way the other tools do and exit 2 (cannot run),
+    # instead of dumping a traceback over the download instructions.
+    try:
+        if args.pairs:
+            label_pairs = load_pairs_file(Path(args.pairs))
+            indication_pairs = (load_pairs_file(Path(args.indications))
+                                if args.indications else set())
+        else:
+            label_pairs, indication_pairs = load_reference(Path(args.reference_dir))
+    except FileNotFoundError as exc:
+        print(f"[concordance] {exc}", file=sys.stderr)
+        return 2
     if not label_pairs:
         print("[concordance] reference is empty; nothing to validate",
               file=sys.stderr)
