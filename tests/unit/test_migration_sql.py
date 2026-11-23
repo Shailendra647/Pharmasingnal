@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 import pytest
 
-from tests.conftest import require_database
+from tests.conftest import admin_database_url, require_database
 
 MIGRATION_DIR = (
     Path(__file__).resolve().parents[2]
@@ -188,7 +188,7 @@ def test_forward_postflight_rollback_execute_end_to_end():
     from scripts.migrate import apply_migrations
 
     dbname, url = _rehearsal_database()
-    admin_url = url.rsplit("/", 1)[0] + "/postgres"
+    admin_url = admin_database_url(url)
 
     def _with_admin(sql: str) -> None:
         conn = psycopg2.connect(admin_url)

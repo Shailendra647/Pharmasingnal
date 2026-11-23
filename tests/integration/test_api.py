@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from app.api import create_app
-from tests.conftest import require_database
+from tests.conftest import require_database, scratch_database_url
 
 
 @pytest.fixture()
@@ -72,7 +72,7 @@ def test_data_quality_empty_database_returns_null_report():
     from scripts.create_databases import ensure_database
     from scripts.migrate import apply_migrations
 
-    url = "postgresql://localhost:5432/pharmasignal_test_empty"
+    url = scratch_database_url("pharmasignal_test_empty")
     try:
         ensure_database(url)
         apply_migrations(url)

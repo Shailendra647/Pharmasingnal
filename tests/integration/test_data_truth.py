@@ -176,9 +176,9 @@ def test_data_quality_page_reads_correct_keys(client):
 def test_data_quality_page_renders_on_empty_database():
     from scripts.create_databases import ensure_database
     from scripts.migrate import apply_migrations
-    from tests.conftest import require_database
+    from tests.conftest import require_database, scratch_database_url
 
-    url = "postgresql://localhost:5432/pharmasignal_test_empty"
+    url = scratch_database_url("pharmasignal_test_empty")
     try:
         ensure_database(url)
         apply_migrations(url)

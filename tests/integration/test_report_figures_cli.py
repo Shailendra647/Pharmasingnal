@@ -23,7 +23,7 @@ import psycopg2
 import pytest
 
 from scripts.report_figures import SNAPSHOT_SCHEMA, main
-from tests.conftest import require_database
+from tests.conftest import admin_database_url, require_database
 
 # (generic, brand, label-canonical event) per focus target. One seeded case per
 # (drug, event) role keeps every §7.1-§7.3 figure well-defined: each target has
@@ -171,7 +171,7 @@ def test_diff_after_forward_and_rollback_lifecycle(tmp_path, capsys):
     parsed = urlparse(settings.test_database_url())
     dbname = "pharmasignal_mig004_cli_diff"
     url = urlunparse(parsed._replace(path=f"/{dbname}"))
-    admin_url = url.rsplit("/", 1)[0] + "/postgres"
+    admin_url = admin_database_url(url)
     mig_dir = (Path(__file__).resolve().parents[2]
                / "docs" / "migrations" / "004_focus_drug_brand_aliases")
 

@@ -23,7 +23,7 @@ import pytest
 from scripts.compute_signals import main as compute_main
 from scripts.report_figures import main as figures_main
 from scripts.verify_migration004 import main as verify_main
-from tests.conftest import require_database
+from tests.conftest import admin_database_url, require_database
 from tests.integration.test_report_figures_cli import FOCUS_SEED
 
 MIGRATION_DIR = (
@@ -49,7 +49,7 @@ def post_migration_db(tmp_path):
     from scripts.migrate import apply_migrations
 
     dbname, url = _rehearsal_urls()
-    admin_url = url.rsplit("/", 1)[0] + "/postgres"
+    admin_url = admin_database_url(url)
 
     def admin(sql: str) -> None:
         conn = psycopg2.connect(admin_url)
