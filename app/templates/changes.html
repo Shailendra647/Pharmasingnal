@@ -21,7 +21,7 @@
   <div class="ds-meta">
     <span class="ds-meta__item">{{ report.quarters.previous }} &rarr; {{ report.quarters.latest }}</span>
     <span class="ds-meta__item">all suspect drugs</span>
-    <span class="ds-meta__item">{{ report.candidates|number_format }} pairs met the case floor in either quarter</span>
+    <span class="ds-meta__item">{{ report.candidates|number_format }} {{ 'pair met' if report.candidates == 1 else 'pairs met' }} the case floor in either quarter</span>
     {% if report.refresh %}
     <span class="ds-meta__item">
       Last refresh job: {{ report.refresh.quarter }} &middot; {{ report.refresh.status }}

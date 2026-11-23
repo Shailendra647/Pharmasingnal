@@ -7,8 +7,8 @@
 <section class="ds-hero" aria-labelledby="home-title">
   <p class="ds-eyebrow">
     {% if corpus.quarter_first %}FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }} &middot;{% else %}No corpus loaded &middot;{% endif %}
-    {{ corpus.cases_current|number_format }} reports &middot;
-    {{ corpus.screened_pairs|number_format }} screened pairs
+    {{ corpus.cases_current|number_format }} report{{ '' if corpus.cases_current == 1 else 's' }} &middot;
+    {{ corpus.screened_pairs|number_format }} screened pair{{ '' if corpus.screened_pairs == 1 else 's' }}
   </p>
   <h1 class="ds-hero__title" id="home-title">
     What is being reported about a drug &mdash; and what should make you doubt it?

@@ -16,7 +16,7 @@
   <p class="ds-eyebrow">Screened pairs &middot; {% if corpus.quarter_first %}{{ corpus.quarter_first }}–{{ corpus.quarter_last }}{% else %}no quarters loaded{% endif %}</p>
   <h1 class="ds-page-header__title">Signals</h1>
   <p class="ds-page-header__standfirst">
-    {{ signals.total|number_format }} pairs match this filter out of
+    {{ signals.total|number_format }} {{ 'pair matches' if signals.total == 1 else 'pairs match' }} this filter out of
     {{ corpus.screened_pairs_either|number_format }} in the corpus that pass screening
     by either rule (PRR ≥ 2 or ROR &gt; 1).
     The list is the naive view; the signal page is where a pair's history and its
