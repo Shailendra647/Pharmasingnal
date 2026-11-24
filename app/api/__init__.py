@@ -617,24 +617,20 @@ def _handle_404(exc: BaseException):
 
 
 def _handle_http_exception(exc: HTTPException):
-    """Pass the status Werkzeug chose through instead of calling it a 500.
+    """Answer with the status Werkzeug chose, not a 500.
 
     The catch-all `Exception` handler below would otherwise swallow every
-    HTTPException: a POST to a GET-only page (405), an oversized request body
-    (413) or a malformed one (400) would all be reported as server errors and
-    logged with a stack trace, which is wrong for the client and noise for the
-    operator. Flask resolves handlers along the exception's MRO, so HTTPException
-    is found before Exception and keeps its own code and headers — including
-    `Allow` on a 405.
+    HTTPException — a POST to a GET-only page (405), an oversized body (413) —
+    and report it as a server error with a logged traceback. Flask resolves
+    handlers along the exception's MRO, so this one wins and the response keeps
+    its own code and headers, `Allow` on a 405 included.
     """
+    response = exc.get_response()
     if request.path.startswith("/api/"):
-        response = jsonify({"status": "error", "message": exc.description})
-        response.status_code = exc.code
-        allow = exc.get_response().headers.get("Allow")
-        if allow:
-            response.headers["Allow"] = allow
-        return response
-    return exc.get_response()
+        response.set_data(jsonify({"status": "error",
+                                  "message": exc.description}).get_data())
+        response.content_type = "application/json"
+    return response
 
 
 def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
@@ -651,6 +647,12 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     # Test seam: inject the quarterly-refresh runner (default: the CLI
     # orchestrator, imported lazily inside the job thread).
     app.config["REFRESH_RUNNER"] = refresh_runner
+    # Bound the body the server will parse. Both POST routes take a handful of
+    # JSON fields, so anything larger is a mistake — or an attempt to make the
+    # worker buffer a body that is read before the token is checked. Assigned,
+    # not setdefault: Flask ships MAX_CONTENT_LENGTH = None, so a setdefault
+    # would leave the cap disabled. Werkzeug answers 413 past it.
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
     # Custom Jinja filters
     def _number_format(val):
@@ -701,14 +703,6 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     app.register_error_handler(HTTPException, _handle_http_exception)
     app.register_error_handler(500, _handle_500)
     app.register_error_handler(Exception, _handle_500)
-
-    # Bound the request body the server will parse. Both POST routes take a
-    # handful of JSON fields, so anything larger is a mistake or an attempt to
-    # make the worker buffer memory before the auth check runs (the body is
-    # parsed before the token is examined). Werkzeug answers 413 past this.
-    # Assigned, not setdefault: Flask ships MAX_CONTENT_LENGTH = None, so a
-    # setdefault would leave the cap disabled.
-    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
     @app.after_request
     def _add_security_headers(response):
