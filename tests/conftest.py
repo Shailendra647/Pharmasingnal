@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -47,55 +48,35 @@ def require_database(message: str) -> None:
     pytest.skip(message)
 
 
-def admin_database_url(url: str) -> str:
-    """The same connection pointed at PostgreSQL's `postgres` maintenance DB.
+def _with_database(url: str, dbname: str) -> str:
+    """`url` pointed at `dbname`, keeping host, port, socket directory, query.
 
-    Tests that create or drop a scratch database need an admin connection, and
-    the obvious derivation — `url.rsplit("/", 1)[0] + "/postgres"` — is wrong
-    for any DSN carrying a query string. A socket-based URL puts its host
-    there (`postgresql:///db?host=/run/postgresql`), so the split lands inside
-    the host path, the derived URL names a database after the socket
-    directory, and the connect fails. Those tests then took their
-    "PostgreSQL unavailable" branch and skipped — silently losing coverage on
-    exactly the local setups many developers use.
-
-    Rewrite the URI's path component instead, leaving host, port and query
-    untouched. Keyword/value DSNs (`host=... dbname=...`) have no path to
-    rewrite; the last `dbname=` value is replaced in place.
+    Deriving one with `url.rsplit("/", 1)[0] + "/db"` is wrong for any DSN
+    carrying a query string: a socket URL keeps its host there
+    (`postgresql:///db?host=/run/postgresql`), so the split lands inside the
+    host path and the connect fails — and the tests then took their
+    "PostgreSQL unavailable" branch and skipped, losing coverage silently.
     """
-    from urllib.parse import urlparse, urlunparse
-
     parsed = urlparse(url)
-    if parsed.scheme:
-        return urlunparse(parsed._replace(path="/postgres"))
+    if not parsed.scheme:
+        raise ValueError(f"expected a postgresql:// URL, got {url!r}")
+    # Built by hand rather than urlunparse: that collapses "scheme:///" to
+    # "scheme:/" when the DSN has no netloc (every Unix-socket URL), which is
+    # not the URL that was configured.
+    query = f"?{parsed.query}" if parsed.query else ""
+    return f"{parsed.scheme}://{parsed.netloc}/{dbname}{query}"
 
-    # Keyword/value DSN: rebuild it through psycopg2's own parser so quoting
-    # and every other parameter survive.
-    from psycopg2.extensions import parse_dsn
 
-    def quoted(value: str) -> str:
-        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
-
-    parts = parse_dsn(url)
-    parts["dbname"] = "postgres"
-    return " ".join(f"{key}={quoted(value)}" for key, value in parts.items())
+def admin_database_url(url: str) -> str:
+    """The same connection pointed at PostgreSQL's `postgres` maintenance DB."""
+    return _with_database(url, "postgres")
 
 
 def scratch_database_url(dbname: str) -> str:
-    """A database URL for `dbname` on the server TEST_DATABASE_URL points at.
-
-    Tests that need a database of their own (an empty one, a rehearsal one)
-    used to hardcode `postgresql://localhost:5432/...`. That silently skipped
-    on any host where PostgreSQL listens on a Unix socket, which is a normal
-    local setup. Deriving the URL keeps the server, port and socket directory
-    the suite is configured for and changes only the database name.
-    """
-    from urllib.parse import urlparse, urlunparse
-
+    """A URL for `dbname` on the server TEST_DATABASE_URL points at."""
     from app.config import settings
 
-    parsed = urlparse(settings.test_database_url())
-    return urlunparse(parsed._replace(path=f"/{dbname}"))
+    return _with_database(settings.test_database_url(), dbname)
 
 
 FIXTURE_Q1 = SAMPLES / "fixture_2024q1"
