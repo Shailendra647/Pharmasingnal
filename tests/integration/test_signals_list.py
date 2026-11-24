@@ -111,6 +111,11 @@ def test_min_cases_is_a_floor_not_an_exact_match(client):
     assert "Showing 1–1 of 1" in html
 
 
+def test_a_single_match_is_counted_in_the_singular(client):
+    html = _html(client, f"/signals?drug={DRUG}&mode=primary_suspect")
+    assert "1 pair matches this filter" in html
+
+
 def test_empty_filter_explains_the_next_step(client):
     html = _html(client, "/signals?drug=ZZ-NOT-A-DRUG")
     assert "No matching pairs" in html

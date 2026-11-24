@@ -144,6 +144,25 @@ def test_home_has_search_and_four_case_files(client):
     assert "How to read this" in html
 
 
+def test_home_counts_a_single_report_in_the_singular(client):
+    one = {
+        "cases_current": 1,
+        "quarters": ["2024q1"],
+        "quarter_first": "2024q1",
+        "quarter_last": "2024q1",
+        "refreshed_at": None,
+        "pairs": 1,
+        "screened_pairs": 1,
+        "screened_pairs_either": 1,
+    }
+    with patch("app.api._signal_service") as factory:
+        factory.return_value.get_corpus_facts.return_value = one
+        html = _html(client, "/")
+
+    assert re.search(r"1 report(?!s)", html), html
+    assert re.search(r"1 screened pair(?!s)", html), html
+
+
 def test_home_shows_only_the_search_box_without_a_corpus(client):
     """An empty deploy must not offer the case files or chips: each one is a
     /drugs or /events URL that would answer 404 until a corpus is loaded."""
