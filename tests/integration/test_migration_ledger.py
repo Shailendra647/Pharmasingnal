@@ -55,6 +55,20 @@ def _schema(url: str) -> list[tuple]:
         conn.close()
 
 
+def _label_products(url: str) -> list[tuple]:
+    """Every recorded label product, in a stable order."""
+    conn = psycopg2.connect(url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT drug, set_id, product_name, spl_title "
+                "FROM label_products ORDER BY drug"
+            )
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
 def _scratch(name: str):
     url = scratch_database_url(name)
     try:
@@ -105,10 +119,15 @@ def test_a_legacy_database_converges_on_the_fresh_schema():
     try:
         apply_migrations(legacy)
         # Rebuild the state an earlier release left: the column its own 008
-        # created, the two ledger rows for files that no longer exist, and no
-        # record of the migration that resolves both.
+        # created (holding the value that revision wrote), the two ledger rows
+        # for files that no longer exist, and no record of the migration that
+        # resolves both.
         _execute(legacy, [
             ("ALTER TABLE label_products ADD COLUMN labeler TEXT", ()),
+            ("INSERT INTO label_products "
+             "(drug, set_id, product_name, spl_title, labeler) "
+             "VALUES ('ATORVASTATIN', 'set-a', 'LIPITOR', 'LIPITOR tablet', "
+             "'VIATRIS SPECIALTY LLC')", ()),
             ("DELETE FROM schema_migrations WHERE filename = %s", (DROP_LABELER,)),
         ] + [("INSERT INTO schema_migrations (filename) VALUES (%s)", (name,))
              for name in LEGACY_ROWS])
@@ -119,7 +138,9 @@ def test_a_legacy_database_converges_on_the_fresh_schema():
 
         assert _ledger(legacy) == _ledger(fresh) == _disk()
         assert _schema(legacy) == _schema(fresh)
-        assert "labeler" not in {column for _, column, _ in _schema(legacy)}
+        # The row outlives the column: only the stray one went.
+        assert _label_products(legacy) == [
+            ("ATORVASTATIN", "set-a", "LIPITOR", "LIPITOR tablet")]
     finally:
         for url in (legacy, fresh):
             _drop(url)

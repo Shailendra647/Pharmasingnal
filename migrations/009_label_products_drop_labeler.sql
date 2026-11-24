@@ -4,8 +4,9 @@
 -- column existed on databases built from that revision and on no other. Drop
 -- it, so a database with that history and a fresh one end on the same schema.
 --
--- Nothing is lost that a re-ingest cannot restore: the value is the SPL's
--- labeler organization, which DailyMedClient.resolve_set_id returns for every
--- label it resolves. If a feature ever needs it, it gets a column, a writer and
--- a reader in the same change.
+-- Whatever it held cannot be regenerated: resolve_set_id returns (set_id,
+-- title) and no parser stores an organization, so a re-ingest would not refill
+-- it. Dropping is still safe — the values came from a revision that never
+-- shipped and nothing has ever read the column. A feature that wants the
+-- labeler gets a column, a writer and a reader in the same change.
 ALTER TABLE label_products DROP COLUMN IF EXISTS labeler;

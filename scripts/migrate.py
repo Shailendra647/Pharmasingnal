@@ -56,22 +56,22 @@ def _check_ledger(applied: set[str], names: set[str]) -> None:
             + ", ".join(gone_targets))
 
 
-def _reconcile_ledger(conn, applied: set[str], names: set[str]) -> list[str]:
-    """Delete legacy rows whose replacement is recorded; return what went.
+def _reconcile_ledger(conn, applied: set[str]) -> list[str]:
+    """Delete retired rows whose replacement the ledger already records.
 
-    A row is only removed once its replacement is applied, so a database that
-    somehow recorded an alias without the schema it describes keeps the row as
-    the warning sign it is.
+    Runs after every file on disk has been applied, and _check_ledger has
+    refused a missing replacement, so `applied` holding both names is the whole
+    condition: the schema the old row described exists, and the row names a
+    file nothing can apply any more.
     """
-    superseded = sorted((old, new) for old, new in HISTORICAL_ALIASES.items()
-                        if old in applied and new in names and new in applied)
-    if not superseded:
+    retired = sorted(old for old in HISTORICAL_ALIASES if old in applied)
+    if not retired:
         return []
     with conn.cursor() as cur:
         cur.execute("DELETE FROM schema_migrations WHERE filename = ANY(%s)",
-                    ([old for old, _ in superseded],))
+                    (retired,))
     conn.commit()
-    return [f"{old} -> {new}" for old, new in superseded]
+    return retired
 
 
 def apply_migrations(database_url: str | None = None, migrations_dir: Path | None = None) -> list[str]:
@@ -111,13 +111,15 @@ def apply_migrations(database_url: str | None = None, migrations_dir: Path | Non
                     )
                 conn.commit()
                 applied_now.append(path.name)
+                done.add(path.name)
             except Exception as exc:
                 conn.rollback()
                 print(f"[migrate] FAILED {path.name}: {exc}", file=sys.stderr)
                 raise
 
-        for row in _reconcile_ledger(conn, done | set(applied_now), names):
-            print(f"[migrate] reconciled legacy ledger row {row}")
+        for old in _reconcile_ledger(conn, done):
+            print(f"[migrate] dropped ledger row for {old} "
+                  f"(replaced by {HISTORICAL_ALIASES[old]})")
     finally:
         conn.close()
     return applied_now
