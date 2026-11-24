@@ -1,0 +1,11 @@
+-- `label_products.labeler` came from an early revision of 008_label_products
+-- that was never committed as a migration file: the ingest writes only
+-- (drug, set_id, product_name, spl_title) and nothing reads a labeler, so the
+-- column existed on databases built from that revision and on no other. Drop
+-- it, so a database with that history and a fresh one end on the same schema.
+--
+-- Nothing is lost that a re-ingest cannot restore: the value is the SPL's
+-- labeler organization, which DailyMedClient.resolve_set_id returns for every
+-- label it resolves. If a feature ever needs it, it gets a column, a writer and
+-- a reader in the same change.
+ALTER TABLE label_products DROP COLUMN IF EXISTS labeler;
