@@ -459,6 +459,14 @@ are `workers × DB_POOL_MAX` (`DB_POOL_MIN`/`DB_POOL_MAX`, default `1`/`10`), an
 the database's `max_connections`. Run one web container per machine rather than
 several behind one database, or lower `DB_POOL_MAX` to match.
 
+Every pooled connection also carries a PostgreSQL `statement_timeout`
+(`DB_STATEMENT_TIMEOUT_MS`, default `60000`), and `/signals` and `/signals.csv`
+run under a tighter per-transaction budget (`DB_LIST_STATEMENT_TIMEOUT_MS`,
+default `5000`). A read that overruns is cancelled by the database and answers
+`503` instead of holding a worker until gunicorn's `WEB_TIMEOUT` kills it; keep
+the statement budget below that timeout. Both live in
+[`app/repositories/pool.py`](app/repositories/pool.py).
+
 Do not use `scripts/run_api.py` in a deployment: that is Flask's development
 server (single process, no timeouts, no supervision). `wsgi:application` is the
 production entry point.
@@ -477,7 +485,9 @@ production entry point.
 | `FAERS_DATA_PATH` | for ingestion | `data/raw/FAERS` | where quarterly archives are downloaded and extracted |
 
 The tuning knobs are documented where they are read rather than repeated here:
-the connection pool (`DB_POOL_MIN`/`DB_POOL_MAX`, `1`/`10`) in
+the connection pool and its statement budgets (`DB_POOL_MIN`/`DB_POOL_MAX`
+`1`/`10`, `DB_STATEMENT_TIMEOUT_MS` `60000`,
+`DB_LIST_STATEMENT_TIMEOUT_MS` `5000`) in
 [`app/repositories/pool.py`](app/repositories/pool.py), the remaining `WEB_*`
 settings in [`gunicorn.conf.py`](gunicorn.conf.py), and the investigation limits
 (`INVESTIGATE_TOKEN_TTL` `3600`, `10` calls per minute, burst `3`, `2` in
