@@ -91,11 +91,12 @@
       });
       return;
     }
-    var watched = [];
     function watch(node) {
       if (!node || !node.classList || !node.classList.contains("ds-reveal")) return;
-      if (node.classList.contains("is-in") || watched.indexOf(node) !== -1) return;
-      watched.push(node);
+      // A node that already revealed itself needs no observer, and an
+      // already-observed one would be a no-op: observe() ignores a repeated
+      // target, so no bookkeeping of what was watched is needed.
+      if (node.classList.contains("is-in")) return;
       observer.observe(node);
     }
     var observer = new IntersectionObserver(
