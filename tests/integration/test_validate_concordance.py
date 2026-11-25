@@ -105,6 +105,19 @@ def test_main_with_empty_reference_returns_error(tmp_path, capsys):
     assert "reference is empty" in capsys.readouterr().err
 
 
+def test_main_with_a_missing_reference_prints_advice_and_exits_2(
+        tmp_path, capsys):
+    """A reference directory that is not there is an operator problem with a
+    printed remedy, not a traceback: exit 2 means "cannot run"."""
+    rc = vc.main(["--reference-dir", str(tmp_path / "sider"),
+                  "--output", str(tmp_path / "out.json")])
+    assert rc == 2
+    assert not (tmp_path / "out.json").exists()
+    err = capsys.readouterr().err
+    assert "[concordance]" in err
+    assert "curl -sL" in err          # the remedy, not just the complaint
+
+
 # ---------------------------------------------------------------------------
 # end-to-end concordance math
 # ---------------------------------------------------------------------------

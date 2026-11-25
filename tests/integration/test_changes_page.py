@@ -7,11 +7,13 @@ two dossier copies per pair. Nothing below writes to the case tables.
 from __future__ import annotations
 
 import re
+from unittest.mock import patch
 
 import psycopg2
 import pytest
 
 from app.api import create_app
+from app.services.changes_service import ChangesService
 
 DRUG = "ZZCHDRUG"
 QUARTERS = ("2099Q1", "2099Q2", "2099Q3")
@@ -136,6 +138,19 @@ def test_changes_page_compares_the_two_latest_quarters(client):
     html = re.sub(r"\s+", " ", res.get_data(as_text=True))
     assert "2099Q2" in html and "2099Q3" in html
     assert "What changed" in html
+
+
+def test_a_single_candidate_is_counted_in_the_singular(client):
+    """The header's "N pair(s) met the case floor" is pluralized in the template."""
+    real = ChangesService.refresh_report
+
+    def one(self, **kwargs):
+        return {**real(self, **kwargs), "candidates": 1}
+
+    with patch.object(ChangesService, "refresh_report", one):
+        html = re.sub(r"\s+", " ",
+                      client.get("/changes").get_data(as_text=True))
+    assert "1 pair met" in html
 
 
 def test_screening_changes_list_appeared_and_dropped_pairs(client):
