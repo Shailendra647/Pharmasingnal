@@ -116,9 +116,23 @@ jobs:
           .venv/bin/python scripts/migrate.py
           .venv/bin/python scripts/migrate.py --test
 
-      # The gate itself. -ra summarises every skip so a skip is visible in the
-      # log; with require_database() failing under CI, a skip here can only be
-      # the one documented non-database case (test_bootstrap's pre-3.10
-      # interpreter probe, which Linux runners do not have).
+      # The ingest path is code under test too (it now records each archive's
+      # SHA-256 and the code revision), so the gate runs it once against the
+      # freshly migrated dev database. A broken ingest fails here, named, instead
+      # of surfacing as odd results in the suite.
+      - name: Ingest the fixture corpus
+        run: .venv/bin/python scripts/run_ingestion.py --fixtures
+
+      # The gate itself. -ra summarises every skip, and the next step budgets
+      # them: a skip is how a test disappears while the build stays green.
       - name: Run the full test suite
-        run: .venv/bin/python -m pytest -ra
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -ra | tee pytest-report.log
+
+      # require_database() already fails under CI, so a database skip cannot
+      # pass unnoticed. This catches every other one: the socket-DSN bug hid
+      # seven integration tests behind "PostgreSQL not available", and the only
+      # visible sign was a skip count nobody was comparing to anything.
+      - name: No unexpected skips
+        run: .venv/bin/python scripts/check_skip_budget.py pytest-report.log
