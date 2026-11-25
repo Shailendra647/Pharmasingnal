@@ -12,7 +12,6 @@ Safety properties:
 """
 from __future__ import annotations
 
-import hashlib
 import shutil
 import sys
 import zipfile
@@ -22,6 +21,7 @@ from pathlib import Path
 import requests
 
 from app.faers.parse import DATASET_PREFIXES, normalize_quarter
+from app.faers.provenance import sha256_file
 
 # Current FIS export pattern (verified 2026-10), with the legacy pattern kept
 # as a fallback: some mirrors/archives still use ASCII-YYYYqN.zip.
@@ -44,14 +44,6 @@ class DownloadResult:
 
 def archive_url(quarter: str, pattern: int = 0) -> str:
     return URL_PATTERNS[pattern].format(quarter=normalize_quarter(quarter))
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for block in iter(lambda: fh.read(CHUNK), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def download_quarter(
@@ -144,7 +136,7 @@ def download_quarter(
         )
 
     return DownloadResult(q, archive, extract_dir, sorted(extracted), False,
-                          _sha256(archive))
+                          sha256_file(archive))
 
 
 def main(argv: list[str] | None = None) -> int:

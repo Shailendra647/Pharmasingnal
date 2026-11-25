@@ -482,7 +482,7 @@ def signal_detail_page(signal_id: int):
         fingerprint=figures_fingerprint(detail),
         corpus=corpus,
         url=request.base_url,
-        primary_suspect=bool(detail.get("primary_suspect_mode")),
+        primary_suspect=detail["primary_suspect_mode"],
     )
 
     return render_template(
@@ -529,16 +529,16 @@ def dossier_page(copy_id: int):
     from app.services.citation import dossier_citation
 
     corpus = _signal_service().get_corpus_facts()
-    computed_at = dossier.get("computed_at")
     citation = dossier_citation(
         dossier_id=dossier["id"],
         drug=dossier["drug"],
         event=dossier["event"],
-        fingerprint=dossier.get("figures_fingerprint") or "",
+        # Both columns are NOT NULL on a stored copy, so neither needs a
+        # fallback the page could reach.
+        fingerprint=dossier["figures_fingerprint"],
         corpus=corpus,
         url=request.base_url,
-        checked_at=(computed_at.isoformat(timespec="seconds")
-                    if hasattr(computed_at, "isoformat") else None),
+        checked_at=dossier["computed_at"].isoformat(timespec="seconds"),
     )
     return render_template(
         "dossier.html",

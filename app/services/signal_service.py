@@ -12,6 +12,7 @@ from typing import Any
 
 from app.config import settings
 from app.repositories import signal_repository as repo
+from app.repositories import provenance_repository
 from app.repositories.signal_repository import EXPORT_COLUMNS  # noqa: F401
 from app.services import case_drilldown
 from app.services.verdict_service import VerdictService
@@ -332,6 +333,10 @@ class SignalService:
         conn = repo.connect(self.database_url)
         try:
             facts = repo.corpus_facts(conn)
+            # Which FAERS archives the figures were built from, so a citation
+            # can name them (app/services/citation.py).
+            facts["archives"] = provenance_repository.archive_provenance(
+                conn, facts["quarters"])
         finally:
             conn.close()
         facts["quarters"] = list(facts.get("quarters") or [])

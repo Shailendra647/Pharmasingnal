@@ -60,10 +60,54 @@
         &nbsp;&bull;&nbsp; Audit computed:
         <strong title="{{ audit.generated_at }}">{{ audit.generated_display|default(audit.generated_at, true) }}</strong>
         &nbsp;&bull;&nbsp; Scope: {{ audit.scope }} &bull; {{ "{:,}".format(audit.totals.get('demo_raw_rows', 0)) }} DEMO rows
+        &nbsp;&bull;&nbsp; Code revision:
+        <code class="ds-mono">{{ audit.run.code_revision|default("not recorded", true) }}</code>
       </p>
     </div>
   </div>
 </section>
+
+<!-- Provenance: the archives and code behind the loaded corpus -->
+{% if audit.provenance %}
+<section class="ds-section" id="provenance-section">
+  <h2>Corpus Provenance</h2>
+  <p class="ds-prose">
+    The FAERS archive each loaded quarter was parsed from, and the code revision that parsed it.
+    A quarter with no recorded hash was loaded before hashes were recorded, or from an already-extracted
+    directory rather than the published archive; it is listed as unrecorded rather than assumed.
+  </p>
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <caption>Archive SHA-256 and code revision per loaded quarter</caption>
+      <thead>
+        <tr>
+          <th scope="col">Quarter</th>
+          <th scope="col">Archive SHA-256</th>
+          <th scope="col">Code revision</th>
+          <th scope="col" class="num">Loaded by run</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for archive in audit.provenance.archives %}
+        <tr>
+          <td><strong>{{ archive.quarter }}</strong></td>
+          <td class="ds-mono ds-provenance__hash">{{ archive.sha256 }}</td>
+          <td class="ds-mono ds-provenance__hash">{{ archive.code_revision|default("not recorded", true) }}</td>
+          <td class="num">#{{ archive.run_id }}</td>
+        </tr>
+        {% endfor %}
+        {% for quarter in audit.provenance.missing_quarters %}
+        <tr>
+          <td><strong>{{ quarter }}</strong></td>
+          <td colspan="2">not recorded &mdash; loaded without an archive hash</td>
+          <td class="num">&mdash;</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 <!-- Stage Totals Cards -->
 <section class="ds-section" id="stage-totals-section">

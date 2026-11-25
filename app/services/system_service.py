@@ -137,11 +137,15 @@ class SystemService:
             inv = repo.invariant_counts(self.database_url)
             per_quarter = repo.per_quarter_case_stats(self.database_url)
             stage = repo.stored_stage_totals(self.database_url)
+            archives = repo.archive_provenance(
+                self.database_url, [q["quarter"] for q in per_quarter])
         except Exception as exc:
             error = {
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "error": f"{type(exc).__name__}: {exc}"[:300],
                 "totals": {}, "invariants": [], "quarters": [],
+                "provenance": {"archives": [], "code_revisions": [],
+                               "missing_quarters": []},
                 "notes": ["Audit could not be computed; database unreachable."],
                 "run": self._run_summary(entry),
             }
@@ -210,6 +214,15 @@ class SystemService:
 
         quarters = [q["quarter"] for q in per_quarter]
         first, last = (quarters[0], quarters[-1]) if quarters else ("", "")
+        recorded = {a["quarter"] for a in archives}
+        provenance = {
+            # Per quarter, so the page can name the exact archive behind each
+            # loaded quarter rather than only "the corpus" as a whole.
+            "archives": archives,
+            "code_revisions": sorted({a["code_revision"] for a in archives
+                                      if a["code_revision"]}),
+            "missing_quarters": [q for q in quarters if q not in recorded],
+        }
         notes = [
             "is_current marks the latest FDA version per case_id; superseded "
             "versions are retained, never deleted.",
@@ -234,6 +247,7 @@ class SystemService:
             "quarters": per_quarter,
             "quarters_covered_by_reports": stage["quarters_covered"],
             "rejection_reasons": stage["rejection_reasons"],
+            "provenance": provenance,
             "notes": notes,
         }
         _AUDIT_CACHE[self.database_url] = (now, {"counts": counts,
@@ -242,14 +256,22 @@ class SystemService:
         out["run"] = self._run_summary(entry)
         return counts, out
 
-    @staticmethod
-    def _run_summary(entry: dict) -> dict:
+    def _run_summary(self, entry: dict) -> dict:
         report = entry.get("report") or {}
         generated_at = entry.get("generated_at") or report.get("generated_at")
+        try:
+            provenance = repo.ingest_run_provenance(self.database_url,
+                                                    entry.get("run_id"))
+        except Exception:
+            # The summary is also built on the database-unreachable path, so a
+            # failed provenance read must not mask the audit's own error.
+            provenance = {"archive_sha256s": {}, "code_revision": None}
         return {
             "run_id": entry.get("run_id"),
             "quarters": list(entry.get("quarters") or report.get("quarters") or []),
             "generated_at": generated_at,
             "generated_display": _human_dt(generated_at),
             "status": report.get("status", "complete"),
+            "code_revision": provenance.get("code_revision"),
+            "archive_sha256s": provenance.get("archive_sha256s", {}),
         }

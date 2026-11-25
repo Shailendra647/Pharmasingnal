@@ -23,9 +23,11 @@ from app.config import settings                      # noqa: E402
 from app.faers import normalize as nz                # noqa: E402
 from app.faers.dedupe import VersionRecord           # noqa: E402
 from app.faers.parse import normalize_quarter, parse_quarter  # noqa: E402
+from app.faers.provenance import archive_hashes, code_revision  # noqa: E402
 from app.faers.quality import QualityReport          # noqa: E402
 from app.faers.transform import transform_quarter    # noqa: E402
 from app.repositories import loader, signal_repository  # noqa: E402
+from psycopg2.extras import Json                      # noqa: E402
 
 DATASETS = ("demo", "drug", "reac")
 
@@ -200,13 +202,21 @@ def main(argv: list[str] | None = None) -> int:
     started = time.time()
     run_id = None
     try:
+        # Provenance is captured here because it cannot be recovered later:
+        # the archives this run parsed and the code that parsed them.
+        archives = archive_hashes([q for q, _ in pairs], args.raw_root)
+        revision = code_revision()
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO ingest_runs (quarters, status) VALUES (%s, 'running') RETURNING run_id",
-                ([q for q, _ in pairs],),
+                "INSERT INTO ingest_runs "
+                "(quarters, status, archive_sha256s, code_revision) "
+                "VALUES (%s, 'running', %s, %s) RETURNING run_id",
+                ([q for q, _ in pairs], Json(archives), revision),
             )
             run_id = cur.fetchone()[0]
         conn.commit()
+        print(f"[ingest] provenance: revision {revision or 'not recorded'}; "
+              f"archive hashes {len(archives)}/{len(pairs)} quarter(s)")
 
         total_load = loader.LoadStats()
         for quarter, directory in pairs:

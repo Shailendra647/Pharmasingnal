@@ -5,6 +5,7 @@ import json
 
 import psycopg2
 
+from app.repositories import provenance_repository
 from app.repositories.pool import get_pooled_connection
 
 
@@ -201,6 +202,35 @@ def stored_stage_totals(database_url: str) -> dict:
         "quarters_covered": sorted(covered),
         "quarters_missing_report": [q for q in loaded if q not in covered],
     }
+
+
+def ingest_run_provenance(database_url: str, run_id: int | None) -> dict:
+    """What one run was built from (migrations/010), empty when unrecorded."""
+    empty = {"archive_sha256s": {}, "code_revision": None}
+    if run_id is None:
+        return empty
+    conn = connect(database_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT archive_sha256s, code_revision FROM ingest_runs "
+                "WHERE run_id = %s", (run_id,))
+            row = cur.fetchone()
+            if not row:
+                return empty
+            return {"archive_sha256s": dict(row[0] or {}),
+                    "code_revision": row[1]}
+    finally:
+        conn.close()
+
+
+def archive_provenance(database_url: str, quarters: list[str]) -> list[dict]:
+    """Newest recorded archive hash per loaded quarter (see provenance_repository)."""
+    conn = connect(database_url)
+    try:
+        return provenance_repository.archive_provenance(conn, quarters)
+    finally:
+        conn.close()
 
 
 def last_ingest_run(database_url: str) -> dict | None:

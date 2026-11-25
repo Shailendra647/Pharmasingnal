@@ -2,15 +2,37 @@
    Included by signal.html and dossier.html; both pass `citation`. #}
 <p class="ds-prose">
   Quote these identifiers with any figure you take from this page. The figures
-  fingerprint changes when a stored figure changes, so a later reader can tell
-  whether the numbers still match; the corpus release and retrieval date say
-  which background they were measured against.
+  fingerprint identifies the exact figures shown here; the corpus release, the
+  archive SHA-256 of each loaded quarter and the code revision say what they
+  were built from, not only when they were last produced. What the fingerprint
+  can be checked against depends on where it came from, stated under it.
 </p>
 <dl class="ds-provenance">
   <dt>Figures fingerprint</dt>
   <dd class="ds-mono ds-provenance__hash">{{ citation.fingerprint }}</dd>
+  {% if citation.fingerprint_scope == "stored" %}
+  <dd class="ds-meta">Saved with this dossier: the permalink prints the same value, so a later reader can compare it.</dd>
+  {% elif citation.fingerprint_scope == "live" %}
+  <dd class="ds-meta">Computed from the stored score row for this pair and mode when this page was rendered. Nothing keeps a copy, so it can only be re-checked by recomputing the hash from that row — it pins these figures to the retrieval date below, not to a stored record.</dd>
+  {% else %}
+  <dd class="ds-meta">No figures were available, so there is no fingerprint to check.</dd>
+  {% endif %}
   <dt>Corpus release</dt>
   <dd class="ds-mono">{{ citation.corpus_release }}</dd>
+  <dt>Archive SHA-256 <span class="ds-meta" style="margin:0;">(recorded for {{ citation.archive_coverage }} quarters)</span></dt>
+  <dd class="ds-mono ds-provenance__hash">
+    {% if citation.archives %}
+      {% for archive in citation.archives %}<span>{{ archive.quarter }} {{ archive.sha256 }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
+    {% else %}
+      not recorded
+    {% endif %}
+  </dd>
+  {% if citation.archive_digest %}
+  <dt>Archive set digest</dt>
+  <dd class="ds-mono ds-provenance__hash">{{ citation.archive_digest }}</dd>
+  {% endif %}
+  <dt>Code revision</dt>
+  <dd class="ds-mono ds-provenance__hash">{{ citation.code_revisions|join(', ') if citation.code_revisions else "not recorded" }}</dd>
   {% if citation.checked_at %}
   <dt>Figures checked</dt>
   <dd class="ds-mono">{{ citation.checked_at }}</dd>

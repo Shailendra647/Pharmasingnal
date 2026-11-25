@@ -237,6 +237,8 @@ def test_the_permalink_renders_the_stored_copy(pair, service):
     assert "65,298" in html         # b
     assert "2,761,434" in html      # d
     assert "Still matches the live score row and label corpus" in html
+    # This page's fingerprint is a saved value, not a live recomputation.
+    assert "Saved with this dossier" in html
     # It is meant to be printed or saved as a PDF.
     assert "Print / save as PDF" in html
     assert dossier.permalink in html
