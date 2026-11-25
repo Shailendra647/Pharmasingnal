@@ -14,6 +14,7 @@ from app.repositories.pool import (
     connection_context,
     get_pool,
     get_pooled_connection,
+    statement_timeout_option,
 )
 
 
@@ -79,7 +80,9 @@ def test_an_unreachable_database_falls_back_directly_and_logs(caplog):
 
     assert conn == mock_direct_conn
     mock_direct_connect.assert_called_once_with(
-        "postgresql://user:s3cret@dbhost:5432/testdb", connect_timeout=5
+        "postgresql://user:s3cret@dbhost:5432/testdb",
+        connect_timeout=5,
+        options=statement_timeout_option(),
     )
     assert "direct connection" in caplog.text
     assert "dbhost:5432/testdb" in caplog.text

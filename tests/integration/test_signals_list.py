@@ -150,6 +150,119 @@ def test_pagination_links_clamp_at_the_edges(client):
 
 
 # ---------------------------------------------------------------------------
+# the tail of a long list
+#
+# A page is read from whichever end of the ordering is nearer, so the last page
+# of a million-pair list costs 25 rows instead of a 1,000,000-row OFFSET. These
+# tests pin what that must not change: every page is one exact slice of one
+# order, and the last page is what Last links to.
+# ---------------------------------------------------------------------------
+TAIL_DRUG = "ZZTAILDRUG"
+TAIL_ROWS = 120          # 5 pages at the list's fixed page size of 25
+
+
+def _tail_seed_row(i: int) -> tuple:
+    # Descending case count, so the default sort lists ZZTAIL000 first and
+    # ZZTAIL119 last; prr/ror screen so the page's screened-only default keeps
+    # every row.
+    return (TAIL_DRUG, f"ZZTAIL{i:03d}", 1000 - i, 4, 100, 900, 1010 - i,
+            9.0, 8.0, 10.0, 9.0, 8.0, 10.0, 30.0, True, True, False, 2000, 8, 8)
+
+
+@pytest.fixture()
+def tail_seeded(test_db_url):
+    conn = psycopg2.connect(test_db_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM signal_scores WHERE drug = %s", (TAIL_DRUG,))
+            cur.executemany(
+                """
+                INSERT INTO signal_scores
+                    (drug, event, period, a, b, c, d, case_count, prr, prr_lower,
+                     prr_upper, ror, ror_lower, ror_upper, chi_square, prr_screen,
+                     ror_screen, primary_suspect_mode, background_n,
+                     quarters_observed, quarters_screening)
+                VALUES (%s, %s, 'all', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s)
+                """,
+                [_tail_seed_row(i) for i in range(TAIL_ROWS)],
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    yield
+    _sql(test_db_url, "DELETE FROM signal_scores WHERE drug = %s", (TAIL_DRUG,))
+
+
+def _events_on_page(html: str) -> list[str]:
+    body = html.split("<tbody>")[1].split("</tbody>")[0]
+    return re.findall(r"/events/(ZZTAIL\d{3})", body)
+
+
+def test_every_page_is_an_exact_slice_of_one_order(tail_seeded, client, test_db_url):
+    conn = psycopg2.connect(test_db_url)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT event FROM signal_scores
+                WHERE drug = %s AND period = 'all'
+                  AND NOT primary_suspect_mode AND a >= 3
+                ORDER BY a DESC NULLS LAST, signal_id DESC
+                """,
+                (TAIL_DRUG,),
+            )
+            order = [row[0] for row in cur.fetchall()]
+    finally:
+        conn.close()
+    assert len(order) == TAIL_ROWS
+
+    seen: list[str] = []
+    for page in range(1, 6):
+        html = _html(client, f"/signals?drug={TAIL_DRUG}&page={page}")
+        assert f"Page {page} of 5" in html
+        rows = _events_on_page(html)
+        assert rows == order[(page - 1) * 25:page * 25], f"page {page}"
+        seen += rows
+    assert seen == order          # no row missing, none printed twice
+
+
+def test_the_tail_read_returns_what_the_offset_read_does(tail_seeded, test_db_url,
+                                                         monkeypatch):
+    """The reversed read is a cheaper way to the same rows, not a different one."""
+    def pages() -> list[list[str]]:
+        conn = psycopg2.connect(test_db_url)
+        try:
+            return [
+                [row["event"] for row in repo.list_signals(
+                    conn, drug=TAIL_DRUG, screened_only=True,
+                    page=p, page_size=25)["items"]]
+                for p in range(1, 6)
+            ]
+        finally:
+            conn.close()
+
+    by_tail = pages()
+    monkeypatch.setattr(repo, "TAIL_READ_PAGES", 0)   # every page by OFFSET
+    assert pages() == by_tail
+
+
+def test_the_last_page_is_the_one_the_last_link_points_at(tail_seeded, client):
+    first = _html(client, f"/signals?drug={TAIL_DRUG}")
+    assert "page=5" in first
+    last = _html(client, f"/signals?drug={TAIL_DRUG}&page=5")
+    assert "Showing 101–120 of 120" in last
+    assert _events_on_page(last) == [f"ZZTAIL{i:03d}" for i in range(100, 120)]
+
+
+def test_a_page_past_the_end_lands_on_the_last_page(tail_seeded, client):
+    html = _html(client, f"/signals?drug={TAIL_DRUG}&page=999999")
+    assert "Page 5 of 5" in html
+    assert _events_on_page(html)[-1] == "ZZTAIL119"
+    assert 'aria-disabled="true" rel="next"' in html
+
+
+# ---------------------------------------------------------------------------
 # CSV export
 # ---------------------------------------------------------------------------
 def test_csv_matches_the_filtered_view(client, test_db_url):
@@ -182,6 +295,27 @@ def test_csv_honours_the_filters_and_the_sort(client):
     rows = list(csv.reader(io.StringIO(res.get_data(as_text=True))))[1:]
     events = [row[2] for row in rows]
     assert events == ["ZZGAMMA", "ZZBETA", "ZZALPHA"]
+
+
+def test_the_streamed_export_matches_the_list_form(seeded, test_db_url):
+    """/signals.csv streams one definition of the query; both forms agree."""
+    conn = psycopg2.connect(test_db_url)
+    try:
+        rows, total = repo.export_signals(conn, drug=DRUG, screened_only=False)
+    finally:
+        conn.close()
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        count = repo.count_export_rows(conn, drug=DRUG, screened_only=False)
+        batches = repo.iter_export_rows(conn, drug=DRUG, screened_only=False,
+                                        limit=100, batch_size=2)
+        streamed = [row for batch in batches for row in batch]
+    finally:
+        conn.close()
+
+    assert count == total == len(rows) == len(streamed) == 3
+    assert streamed == rows
 
 
 def test_csv_is_capped_and_reports_the_true_total(seeded, test_db_url):

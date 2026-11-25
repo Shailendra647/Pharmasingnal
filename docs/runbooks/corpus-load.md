@@ -368,6 +368,71 @@ What this means in practice:
 - **Disk**: the raw extracts plus a database that will hold ~3.2 M cases and
   ~26 M child rows.
 
+### 4.4 What the web tier does at this size
+
+Every measurement before this one was taken on the 4,000-case fixture corpus.
+To see what the first real load does to the worker, `signal_scores` was filled
+with 2,000,000 synthetic pairs (1,000,000 of them screened, the runbook's
+target), the migrations 001–005 indexes were in place, and the list and export
+queries were timed:
+
+| query | time |
+| --- | --- |
+| `/signals` count, screened set (1.0 M pairs) | 0.29 s |
+| `/signals` page 1 (`ORDER BY a DESC LIMIT 25 OFFSET 0`) | 48 ms |
+| `/signals` page 8,000 (`OFFSET 199,975`) | 1.8 s |
+| `/signals` last page, read from the tail (`LIMIT 25`, ordering reversed) | 0.39 s |
+| `/signals` last page, OFFSET-only (`OFFSET 993,309`) | 0.85 s |
+| `/signals` page 1, sort by PRR (`COALESCE(prr, 0)`) | 0.72 s |
+| `/signals` count, `drug ILIKE '%…%'` | 0.43 s |
+| `/signals.csv` 10,000 rows (sort by `a`) | 0.12–0.20 s |
+| `/signals.csv` 10,000 rows (sort by PRR) | 1.0 s |
+| `/signals.csv` count | 0.24–0.44 s |
+| footer corpus counts (on every `/signals` render) | 0.29 s |
+| `SHOW statement_timeout` on the server | **0** — unbounded |
+
+End to end against the same database through the Flask app: `/signals` 1.0–1.4 s
+(1.1 s for page 1, 1.4 s for page 4,000), and `/signals.csv` 10,000 rows in
+0.33–0.52 s, a 1.2 MB body. Before the tail read below, `/signals?page=40000` —
+the pagination's Last link, on a 39,734-page list — answered `503` after 5.2 s;
+it now answers 200 in 1.1 s, as do pages 39,990 and 39,999.
+
+The shape of the problem is pages, not the export: `OFFSET` is scanned, so cost
+grows with how far in the reader pages, and the name filters cannot use an
+index. The export was already capped at 10,000 rows (`EXPORT_ROW_LIMIT` in
+`app/api/__init__.py`, with the true total in `X-Export-Total`), so the file
+itself is bounded at a few megabytes — but materialising it cost ~37 MB of
+process memory per download (measured peak RSS), which four concurrent
+downloads would multiply. It now streams from a server-side cursor in batches
+(`iter_export_rows`, 500 rows at a time) and yields chunks, which brought that
+to ~4 MB. What was unbounded was **time**. Two budgets now bound it
+(`app/repositories/pool.py`):
+
+- `DB_STATEMENT_TIMEOUT_MS` (default 60,000) is applied to every pooled web
+  connection through libpq `options`. Keep it below gunicorn's `WEB_TIMEOUT`
+  (90 s) so PostgreSQL cancels the statement first and the reader gets a 503,
+  instead of gunicorn killing the worker mid-response and leaving a 502 and a
+  reset connection.
+- `DB_LIST_STATEMENT_TIMEOUT_MS` (default 5,000) is applied per transaction to
+  the `/signals` and `/signals.csv` reads only. A filter that would scan for
+  longer answers 503 with "narrow the filter"; the connection goes back to the
+  pool with the session default intact.
+
+**Paging to the end.** `list_signals` reads the last pages from the end of the
+ordering: inside a window of `TAIL_READ_PAGES` (40) pages from the last one, it
+asks for the rows in the reverse order with no OFFSET and turns them around, so
+the final page of any size of list costs 25 rows of index walk instead of a
+million-row OFFSET (`app/repositories/signal_repository.py`). The page number is
+clamped to the last page before the rows are read, so `?page=999999` is also
+the last page. The window is what keeps this honest — a page in the *middle* of
+the list is still an OFFSET page, and if it overruns the 5 s budget it answers
+503 as it did before.
+
+If a deep page starts answering 503 on the real corpus, that is the budget
+doing its job, not a bug: raise `DB_LIST_STATEMENT_TIMEOUT_MS` only together
+with a measurement, and prefer narrowing the filter. Only pages outside the
+tail window can do it; the Last link cannot.
+
 ---
 
 ## 5. Verify the load (either path)

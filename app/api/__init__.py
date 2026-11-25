@@ -10,7 +10,11 @@ import hmac
 import io
 from functools import wraps
 from pathlib import Path
-from flask import Flask, Blueprint, current_app, jsonify, request, render_template, redirect, abort, url_for
+import psycopg2
+from flask import (
+    Blueprint, Flask, abort, current_app, jsonify, redirect, render_template,
+    request, stream_with_context, url_for,
+)
 from werkzeug.exceptions import HTTPException
 
 from app.config import settings
@@ -396,20 +400,50 @@ def signals_page():
     )
 
 
+# CSV chunks are handed to the client once this much text has accumulated:
+# roughly a batch of 500 rows, so the process holds one batch, not the file.
+CSV_CHUNK_BYTES = 256 * 1024
+
+
 @pages_bp.get("/signals.csv")
 def signals_csv():
+    """The filtered list as a capped, streamed CSV.
+
+    The cap bounds the file; the statement budget bounds the query. Rows arrive
+    from a server-side cursor in batches and are written out chunk by chunk, so
+    a 10,000-row download costs one batch of memory instead of the whole list
+    (~37 MB measured before this on a 2 M-pair corpus). The untruncated count
+    is taken before the first byte is sent, which is why a filter that is too
+    broad still answers 503 rather than a half-written file; a cancel during
+    the body leaves the chunked response unterminated, so the browser reports a
+    failed download instead of a short one that looks whole.
+    """
     filters = _signal_filters_from_args()
-    rows, total = _signal_service().export_signals(**filters, limit=EXPORT_ROW_LIMIT)
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=EXPORT_COLUMNS,
-                            extrasaction="ignore", lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(rows)
-    response = current_app.response_class(buffer.getvalue(), mimetype="text/csv")
+    total, batches = _signal_service().stream_export_signals(
+        **filters, limit=EXPORT_ROW_LIMIT
+    )
+
+    def generate():
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=EXPORT_COLUMNS,
+                                extrasaction="ignore", lineterminator="\n")
+        writer.writeheader()
+        for batch in batches:
+            writer.writerows(batch)
+            if buffer.tell() >= CSV_CHUNK_BYTES:
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate(0)
+        if buffer.tell():
+            yield buffer.getvalue()
+
+    response = current_app.response_class(stream_with_context(generate()),
+                                          mimetype="text/csv")
     response.headers["Content-Disposition"] = (
         'attachment; filename="pharmasignal-signals.csv"'
     )
-    response.headers["X-Export-Rows"] = str(len(rows))
+    # LIMIT guarantees exactly this many rows, counted without reading them.
+    response.headers["X-Export-Rows"] = str(min(total, EXPORT_ROW_LIMIT))
     response.headers["X-Export-Total"] = str(total)
     return response
 
@@ -602,6 +636,24 @@ def styleguide_page():
 # Error Handling & Factory
 # ============================================================================
 
+def _handle_query_timeout(exc: BaseException):
+    """A read that outran its statement budget is a 503, not a server fault.
+
+    PostgreSQL cancels the statement (see app/repositories/pool.py), the
+    connection stays healthy, and the reader is told what to change instead of
+    waiting on a worker that was eventually going to be killed by gunicorn.
+    """
+    current_app.logger.warning("Statement cancelled by its time budget on %s: %s",
+                               request.path, exc)
+    message = ("This view took longer than its time budget. Narrow the filter "
+               "(a drug, a reaction, a higher case floor) and try again.")
+    if request.path.startswith("/api/"):
+        return jsonify({"status": "error", "message": message}), 503
+    return (
+        "<h1>503 Query took too long</h1><p>" + message + "</p>"
+    ), 503
+
+
 def _handle_500(exc: BaseException):
     # Secure error responses (spec §48): no stack traces to clients.
     current_app.logger.error("Unhandled exception: %s", exc, exc_info=True)
@@ -699,6 +751,7 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     app.register_blueprint(api_bp)
     app.register_blueprint(pages_bp)
     app.register_blueprint(probe_bp)
+    app.register_error_handler(psycopg2.errors.QueryCanceled, _handle_query_timeout)
     app.register_error_handler(404, _handle_404)
     app.register_error_handler(HTTPException, _handle_http_exception)
     app.register_error_handler(500, _handle_500)

@@ -178,7 +178,7 @@ class SignalService:
         finally:
             conn.close()
 
-    def export_signals(
+    def stream_export_signals(
         self,
         *,
         drug: str | None = None,
@@ -189,29 +189,39 @@ class SignalService:
         sort_by: str = "a",
         order: str = "desc",
         limit: int = 10000,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """Rows for the CSV export plus the untruncated total behind them."""
+    ):
+        """The CSV export as batches, with the untruncated total.
+
+        Owns its connection and closes it when the batches run out or the
+        response is abandoned, so the route never has to release one. The count
+        runs first: it is the expensive scan, and failing there is still
+        answerable with a 503 instead of a truncated file.
+        """
         if mode not in ("all", "primary_suspect"):
             mode = "all"
         try:
             min_cases = max(1, int(min_cases))
         except (TypeError, ValueError):
             min_cases = 3
+        filters = {
+            "drug": drug, "event": event, "mode": mode,
+            "screened_only": screened_only, "min_cases": min_cases,
+            "sort_by": sort_by, "order": order,
+        }
         conn = repo.connect(self.database_url)
         try:
-            return repo.export_signals(
-                conn,
-                drug=drug,
-                event=event,
-                mode=mode,
-                screened_only=screened_only,
-                min_cases=min_cases,
-                sort_by=sort_by,
-                order=order,
-                limit=limit,
-            )
-        finally:
+            total = repo.count_export_rows(conn, **filters)
+        except Exception:
             conn.close()
+            raise
+
+        def batches():
+            try:
+                yield from repo.iter_export_rows(conn, limit=limit, **filters)
+            finally:
+                conn.close()
+
+        return total, batches()
 
     def get_signal_detail(self, signal_id: int) -> tuple[dict[str, Any] | None, int]:
         """Signal detail including 2x2 contingency breakdown, sensitivity comparison, and trends."""

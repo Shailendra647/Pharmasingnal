@@ -62,6 +62,12 @@ threads = _int("WEB_THREADS", 4)
 # /data-quality measures 3 s warm and up to 54 s cold on the current corpus,
 # so a 30 s default would kill legitimate responses. Raise this only with a
 # measurement; killing a worker mid-response shows the reader a 502.
+#
+# This is the outer bound, not the first one: every web connection also carries
+# a PostgreSQL statement_timeout (DB_STATEMENT_TIMEOUT_MS, default 60 s — see
+# app/repositories/pool.py) so the database cancels a runaway query and the
+# request answers 503 before gunicorn would kill the worker. Keep the two in
+# that order when changing either.
 timeout = _int("WEB_TIMEOUT", 90)
 graceful_timeout = _int("WEB_GRACEFUL_TIMEOUT", 30)  # finish in-flight pages on deploy
 keepalive = _int("WEB_KEEPALIVE", 5)

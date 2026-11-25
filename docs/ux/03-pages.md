@@ -64,7 +64,11 @@ would rather ship no link than a dead one.
   INEFFECTIVE`, `PRODUCT USE IN UNAPPROVED INDICATION` and the other entries of
   `NON_ADVERSE_EVENT_TERMS`. The toggle sits beside a plain explanation of why.
 - **Pagination** with prev/last/next and a clamp: `?page=99` lands on the last
-  page rather than an empty table.
+  page rather than an empty table. The last 40 pages are read from the end of
+  the ordering (`TAIL_READ_PAGES`: reversed order, no OFFSET, at most 1,000
+  rows), so on a million-pair list Last is a 25-row index walk instead of a
+  million-row OFFSET; pages further back are read with an OFFSET under the same
+  5 s statement budget.
 - **Empty state** names the next action (lower the case floor / reset) instead
   of showing zeros.
 
@@ -279,7 +283,10 @@ filtered view now has an address and a file.
    attachment named `pharmasignal-signals.csv`. Capped at 10,000 rows; the link
    says so, and the response reports both rows sent (`X-Export-Rows`) and the
    untruncated total (`X-Export-Total`), so a truncated file can never look
-   complete.
+   complete. Rows are streamed from a server-side cursor in batches and written
+   out as chunks, so the export costs one batch of memory rather than the whole
+   capped file; the count is taken before the first byte, so a filter too broad
+   for its 5 s statement budget answers `503` instead of a half-written file.
 
 ## Data and code
 
@@ -288,7 +295,9 @@ filtered view now has an address and a file.
 | `_signal_where` | the list's filter semantics in one place, used by the page count, the page query and the export |
 | `SIGNAL_SORTS` | one sort map for the list and the export, so a column cannot sort two ways |
 | `EXPORT_COLUMNS` | the CSV column order, defined next to the query that fills it |
+| `_list_page_query` / `TAIL_READ_PAGES` | one page's SQL, and how far back from the end of the list it is read without an OFFSET |
 | `export_signals` | filtered rows plus the untruncated total, capped by `limit` |
+| `count_export_rows` / `iter_export_rows` | the export's count and its batched rows, behind the streaming route |
 | `_signal_filters_from_args` | parses `request.args` once for both routes |
 | `/signals.csv` | the export route; same parsing, same cap, same headers |
 
@@ -314,6 +323,8 @@ the API contract pass untouched.
 | Export sorted `prr asc` | rows come back ascending, i.e. the file matches the view's order |
 | Export cap | `export_signals(limit=1)` returns 1 row and the true total |
 | Unknown drug | 200 with the empty state; `/signals.csv` returns a header-only file |
+| Pagination to the end (120 seeded rows, 5 pages) | every page equals its slice of one ORDER BY; `?page=999999` lands on page 5; the Last link and its target agree |
+| 2 M-pair corpus, `/signals?page=40000` (last of 39,734) | 200 in 1.1 s, was `503` after 5.2 s; the tail query is `LIMIT 25` with no OFFSET |
 | Legacy chrome / remote assets | none |
 
 The tests seed one drug with four pairs — one PRR-screened, one ROR-only

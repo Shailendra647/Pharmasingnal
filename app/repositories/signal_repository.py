@@ -6,13 +6,18 @@ drug/event profiles, and dashboard statistics.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 import math
 from typing import Any
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
-from app.repositories.pool import get_pooled_connection
+from app.repositories.pool import (
+    LIST_STATEMENT_TIMEOUT_MS,
+    apply_statement_timeout,
+    get_pooled_connection,
+)
 
 
 def connect(database_url: str):
@@ -83,6 +88,40 @@ def _signal_where(*, drug: str | None = None, event: str | None = None,
     return " AND ".join(where_clauses), params
 
 
+# Columns one list page reads. One definition, so the forward query and the
+# tail-first query below cannot drift apart.
+_LIST_COLUMNS = """
+        signal_id, drug, event, period, a, b, c, d, case_count,
+        prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
+        chi_square, prr_screen, ror_screen, insufficient,
+        continuity_corrected, background_n, drug_case_count,
+        event_case_count, quarters_observed, quarters_screening,
+        primary_suspect_mode
+"""
+
+
+# How far back from the end of the list the tail-first read reaches, in pages.
+# Reading the last page of a million-pair list costs 25 rows this way instead
+# of a 1,000,000-row OFFSET, and Previous from there stays cheap for the pages
+# inside the window. Past it a page is read with an OFFSET as it always was:
+# bounding the window is what keeps a middle page from materialising half the
+# list to turn it around.
+TAIL_READ_PAGES = 40
+
+
+def _list_page_query(where_sql: str, order_sql: str, *,
+                     limit: int, offset: int | None = None
+                     ) -> tuple[str, list[Any]]:
+    """One page of signal_scores in the given order."""
+    sql = (f"SELECT {_LIST_COLUMNS} FROM signal_scores WHERE {where_sql} "
+           f"ORDER BY {order_sql} LIMIT %s")
+    params: list[Any] = [limit]
+    if offset is not None:
+        sql += " OFFSET %s"
+        params.append(offset)
+    return sql, params
+
+
 def list_signals(
     conn,
     *,
@@ -98,7 +137,18 @@ def list_signals(
     page: int = 1,
     page_size: int = 25,
 ) -> dict[str, Any]:
-    """Search and paginate disproportionality signals from signal_scores."""
+    """Search and paginate disproportionality signals from signal_scores.
+
+    The last pages are read from the end of the ordering: the final page walks
+    25 rows of the index instead of 1,000,000 with an OFFSET, so the tail of a
+    million-pair list is reachable inside the statement budget. Pages further
+    back are read with an OFFSET, under the budget, as before. A page past the
+    end is the last page, never an empty table.
+    """
+    # The count and the page both scan whatever the filter matches, and an
+    # OFFSET in the middle of the list still costs what it costs; a fixed
+    # budget turns a pathological filter into a fast 503, not a pinned worker.
+    apply_statement_timeout(conn, LIST_STATEMENT_TIMEOUT_MS)
     where_sql, params = _signal_where(
         drug=drug, event=event, mode=mode, screened_only=screened_only,
         prr_screen=prr_screen, ror_screen=ror_screen, min_cases=min_cases,
@@ -106,36 +156,45 @@ def list_signals(
 
     col = SIGNAL_SORTS.get(sort_by.lower(), "a")
     dir_sql = "ASC" if order.lower() == "asc" else "DESC"
-    order_sql = f"{col} {dir_sql}, signal_id {dir_sql}"
+    rev_sql = "ASC" if dir_sql == "DESC" else "DESC"
+    # NULLS are pinned so the two directions are exact inverses of each other
+    # (PostgreSQL's default puts NULLs first for DESC and last for ASC). Every
+    # sorted column is NOT NULL or wrapped in COALESCE, so this changes no
+    # ordering — it makes reading the tail and reading from the start agree.
+    order_sql = f"{col} {dir_sql} NULLS LAST, signal_id {dir_sql}"
+    reverse_order_sql = f"{col} {rev_sql} NULLS FIRST, signal_id {rev_sql}"
 
     page = max(1, int(page))
     page_size = max(1, min(100, int(page_size)))
-    offset = (page - 1) * page_size
 
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         # Total count for pagination
         cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}", tuple(params))
         total = cur.fetchone()["total"]
+        total_pages = math.ceil(total / page_size) if total > 0 else 1
+        # The page number is clamped before the rows are read, so the last page
+        # is also the answer to ?page=999999.
+        page = min(page, total_pages)
+        offset = (page - 1) * page_size
+        remaining = max(0, total - offset)          # rows from here to the end
+        page_rows = min(page_size, remaining)
 
-        # Page records
-        cur.execute(
-            f"""
-            SELECT signal_id, drug, event, period, a, b, c, d, case_count,
-                   prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
-                   chi_square, prr_screen, ror_screen, insufficient,
-                   continuity_corrected, background_n, drug_case_count,
-                   event_case_count, quarters_observed, quarters_screening,
-                   primary_suspect_mode
-            FROM signal_scores
-            WHERE {where_sql}
-            ORDER BY {order_sql}
-            LIMIT %s OFFSET %s
-            """,
-            tuple(params + [page_size, offset]),
-        )
-        items = [dict(row) for row in cur.fetchall()]
+        if total and remaining <= page_size * TAIL_READ_PAGES:
+            # Inside the tail window: take the rows from the end backwards and
+            # turn them around. Cost is `remaining` rows of index walk, not
+            # `offset` — 25 for the last page of any size of list, and never
+            # more than the window, however far the reader has paged.
+            sql, tail_params = _list_page_query(
+                where_sql, reverse_order_sql, limit=remaining)
+            cur.execute(sql, tuple(params + tail_params))
+            rows = list(reversed(cur.fetchall()))[:page_rows]
+        else:
+            sql, page_params = _list_page_query(
+                where_sql, order_sql, limit=page_size, offset=offset)
+            cur.execute(sql, tuple(params + page_params))
+            rows = cur.fetchall()
+        items = [dict(row) for row in rows]
 
-    total_pages = math.ceil(total / page_size) if total > 0 else 1
     return {
         "items": items,
         "total": total,
@@ -145,6 +204,87 @@ def list_signals(
         "has_next": page < total_pages,
         "has_prev": page > 1,
     }
+
+
+# Rows pulled from the server per round trip by the streaming export. Small
+# enough that a download of the 10,000-row cap never holds the file in memory
+# (a 2 M-pair corpus measured ~37 MB peak when all rows were materialised).
+EXPORT_BATCH_SIZE = 500
+
+
+def _export_select(**filters: Any) -> tuple[str, list[Any]]:
+    """The export's SELECT and the parameters its filters bind.
+
+    One definition for the list-returning and streaming callers, so the file
+    the page downloads and the rows a streamer sees cannot drift apart.
+    """
+    where_sql, params = _signal_where(
+        drug=filters.get("drug"), event=filters.get("event"),
+        mode=filters.get("mode", "all"),
+        screened_only=filters.get("screened_only", False),
+        prr_screen=filters.get("prr_screen"), ror_screen=filters.get("ror_screen"),
+        min_cases=filters.get("min_cases", 3),
+    )
+    column = SIGNAL_SORTS.get(str(filters.get("sort_by", "a")).lower(), "a")
+    direction = "ASC" if str(filters.get("order", "desc")).lower() == "asc" else "DESC"
+    return (
+        f"""
+        SELECT signal_id, drug, event, period,
+               CASE WHEN primary_suspect_mode THEN 'primary_suspect' ELSE 'all' END AS mode,
+               a, b, c, d, prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
+               chi_square, prr_screen, ror_screen, background_n,
+               quarters_observed, quarters_screening
+        FROM signal_scores
+        WHERE {where_sql}
+        ORDER BY {column} {direction}, signal_id {direction}
+        """,
+        params,
+    )
+
+
+def count_export_rows(conn, **filters: Any) -> int:
+    """How many pairs the export's filter matches, before the cap.
+
+    Applies the list budget to the caller's transaction, so the count and the
+    batched rows that follow on the same connection share one bound.
+    """
+    apply_statement_timeout(conn, LIST_STATEMENT_TIMEOUT_MS)
+    where_sql, params = _signal_where(
+        drug=filters.get("drug"), event=filters.get("event"),
+        mode=filters.get("mode", "all"),
+        screened_only=filters.get("screened_only", False),
+        prr_screen=filters.get("prr_screen"), ror_screen=filters.get("ror_screen"),
+        min_cases=filters.get("min_cases", 3),
+    )
+    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}",
+                    tuple(params))
+        return cur.fetchone()["total"]
+
+
+def iter_export_rows(conn, *, limit: int = 10000,
+                     batch_size: int = EXPORT_BATCH_SIZE,
+                     **filters: Any) -> Iterator[list[dict[str, Any]]]:
+    """Yield the capped export in batches, holding one batch at a time.
+
+    A server-side (named) cursor keeps the ordered result on the PostgreSQL
+    side, so the process memory an export needs is a batch, not the cap. The
+    cursor lives in the caller's transaction, which is also where the time
+    budget applies.
+    """
+    sql, params = _export_select(**filters)
+    batch = max(1, int(batch_size))
+    cur = conn.cursor(name="signals_export", cursor_factory=RealDictCursor)
+    try:
+        cur.itersize = batch
+        cur.execute(sql + "LIMIT %s", tuple(params + [max(1, int(limit))]))
+        while True:
+            rows = cur.fetchmany(batch)
+            if not rows:
+                break
+            yield [dict(row) for row in rows]
+    finally:
+        cur.close()
 
 
 def export_signals(conn, *, drug: str | None = None, event: str | None = None,
@@ -157,33 +297,21 @@ def export_signals(conn, *, drug: str | None = None, event: str | None = None,
     """The filtered list as rows for CSV, capped, with the untruncated total.
 
     Caps at `limit` rows so a stray filter cannot stream millions of pairs;
-    the caller reports the true total next to the download.
+    the caller reports the true total next to the download. Both the count and
+    the ordered page run under the same per-transaction budget as the list
+    page: the cap bounds the file, not the time a matching scan may take.
+
+    The HTTP route uses the streaming pair below instead; this list form stays
+    for callers that want the rows in hand (and for the tests that compare it
+    with the streamed output).
     """
-    where_sql, params = _signal_where(
-        drug=drug, event=event, mode=mode, screened_only=screened_only,
-        prr_screen=prr_screen, ror_screen=ror_screen, min_cases=min_cases,
-    )
-    column = SIGNAL_SORTS.get(sort_by.lower(), "a")
-    direction = "ASC" if order.lower() == "asc" else "DESC"
-    with conn.cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}",
-                    tuple(params))
-        total = cur.fetchone()["total"]
-        cur.execute(
-            f"""
-            SELECT signal_id, drug, event, period,
-                   CASE WHEN primary_suspect_mode THEN 'primary_suspect' ELSE 'all' END AS mode,
-                   a, b, c, d, prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
-                   chi_square, prr_screen, ror_screen, background_n,
-                   quarters_observed, quarters_screening
-            FROM signal_scores
-            WHERE {where_sql}
-            ORDER BY {column} {direction}, signal_id {direction}
-            LIMIT %s
-            """,
-            tuple(params + [max(1, int(limit))]),
-        )
-        rows = [dict(row) for row in cur.fetchall()]
+    filters = {"drug": drug, "event": event, "mode": mode,
+               "screened_only": screened_only, "prr_screen": prr_screen,
+               "ror_screen": ror_screen, "min_cases": min_cases,
+               "sort_by": sort_by, "order": order}
+    total = count_export_rows(conn, **filters)
+    rows = [row for batch in iter_export_rows(conn, limit=limit, **filters)
+            for row in batch]
     return rows, total
 
 

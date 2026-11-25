@@ -26,6 +26,50 @@ DEFAULT_MIN_CONN = int(os.environ.get("DB_POOL_MIN", "1"))
 DEFAULT_MAX_CONN = int(os.environ.get("DB_POOL_MAX", "10"))
 
 
+def _env_int(name: str, default: int) -> int:
+    """A positive integer from the environment, or the default."""
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+# --- statement timeouts ----------------------------------------------------
+# Two budgets, both in milliseconds, because the corpus grows but the worker
+# does not:
+#
+# * DEFAULT_STATEMENT_TIMEOUT_MS bounds every statement on a web connection, so
+#   no read can outlive the worker that is waiting for it. It is kept below
+#   gunicorn's WEB_TIMEOUT (90 s), so PostgreSQL cancels the statement first and
+#   the request answers 503 — instead of gunicorn killing the worker mid-response
+#   and the reader seeing a 502 with a connection reset.
+# * LIST_STATEMENT_TIMEOUT_MS is tighter and scoped to one transaction. /signals
+#   and /signals.csv are the reads whose cost grows with the corpus (a deep
+#   OFFSET, an ILIKE across a million pairs), so they fail fast and ask for a
+#   narrower filter rather than holding a pool connection for a minute.
+DEFAULT_STATEMENT_TIMEOUT_MS = _env_int("DB_STATEMENT_TIMEOUT_MS", 60_000)
+LIST_STATEMENT_TIMEOUT_MS = _env_int("DB_LIST_STATEMENT_TIMEOUT_MS", 5_000)
+
+
+def statement_timeout_option() -> str:
+    """libpq `options` value applied to every web connection."""
+    return f"-c statement_timeout={DEFAULT_STATEMENT_TIMEOUT_MS}"
+
+
+def apply_statement_timeout(conn: Any, milliseconds: int) -> None:
+    """Tighten the budget for the current transaction only.
+
+    set_config(..., is_local => true) is the parameterizable form of
+    `SET LOCAL statement_timeout`: the duration travels as a bind parameter and
+    the value reverts when the transaction ends (the wrapper rolls back on
+    close), so a tight budget on one read cannot leak into the next request
+    that borrows the same pooled connection.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT set_config('statement_timeout', %s, true)",
+                    (str(max(1, int(milliseconds))),))
+
+
 class PooledConnectionWrapper:
     """Wraps a psycopg2 connection checked out from a ThreadedConnectionPool.
 
@@ -77,6 +121,7 @@ def get_pool(
                 minconn=minconn,
                 maxconn=maxconn,
                 dsn=database_url,
+                options=statement_timeout_option(),
             )
         return _POOLS[database_url]
 
@@ -122,7 +167,11 @@ def get_pooled_connection(
             "using a direct connection for this request",
             _safe_target(database_url), type(exc).__name__, exc,
         )
-        return psycopg2.connect(database_url, connect_timeout=connect_timeout)
+        return psycopg2.connect(
+            database_url,
+            connect_timeout=connect_timeout,
+            options=statement_timeout_option(),
+        )
     return PooledConnectionWrapper(pool, raw_conn)
 
 
