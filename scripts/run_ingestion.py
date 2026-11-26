@@ -76,22 +76,35 @@ def resolve_quarter_dirs(args) -> list[tuple[str, Path]]:
     return pairs
 
 
-def _loaded_quarter_dirs(conn, pairs, raw_root) -> dict[str, Path]:
-    """Quarter -> directory for EVERY quarter loaded in the database.
+def _loaded_quarter_dirs(conn, pairs, raw_root, *,
+                         allow_loaded_rows: bool = False
+                         ) -> tuple[dict[str, Path], list[str]]:
+    """(quarter -> DEMO directory, quarters to decide from their loaded rows).
 
     Deduplication must see all versions of all cases (spec §7); a partial
-    run must never demote cases from quarters outside its own scope.
+    run must never demote cases from quarters outside its own scope, so every
+    quarter present in `cases` needs a DEMO file.
+
+    `allow_loaded_rows` exists for `--fixtures` only. The sample set ships DEMO
+    files for 2024q1/q2, and a dev database that already holds other quarters
+    must still reproduce the CI step; those quarters come back in the second
+    element (their records are rebuilt from the rows they already loaded)
+    instead of failing the run. Real loads keep the strict behaviour: a
+    missing archive is an error naming the quarter and its expected path.
     """
     with conn.cursor() as cur:
         cur.execute("SELECT DISTINCT source_quarter FROM cases ORDER BY 1")
         loaded = [r[0] for r in cur.fetchall()]
     known = {q: d for q, d in pairs if Path(d).exists()}
     out: dict[str, Path] = {}
+    from_rows: list[str] = []
     missing: list[str] = []
     for q in loaded:
         d = known.get(q) or Path(raw_root) / q
         if d.exists():
             out[q] = d
+        elif allow_loaded_rows:
+            from_rows.append(q)
         else:
             missing.append(f"{q} (expected {d})")
     if missing:
@@ -101,7 +114,37 @@ def _loaded_quarter_dirs(conn, pairs, raw_root) -> dict[str, Path]:
             + ". Download them first, or run with --skip-dedup to leave "
               "is_current flags unchanged."
         )
-    return out
+    return out, from_rows
+
+
+def _version_records_from_loaded_rows(conn, quarter: str) -> list[VersionRecord]:
+    """Rebuild a quarter's version records from the rows it already loaded.
+
+    Only used under `--fixtures` for a quarter with no DEMO file. The rows in
+    `cases` carry the same FDA_DT (`report_date`) and FDA_VERSION (`version`,
+    stored as COALESCE(version, FDA_DT) by the loader) the archive had, so the
+    rule reaches the same decision the original load did. Rows rejected at
+    validation were never loaded, so they cannot be a case's winner; that is
+    the one way this can differ from a full-DEMO pass, and it never leaves a
+    case_id without exactly one current version.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT case_id, primaryid, report_date, version FROM cases "
+            "WHERE source_quarter = %s", (quarter,))
+        rows = cur.fetchall()
+    records: list[VersionRecord] = []
+    for case_id, primaryid, report_date, version in rows:
+        # The loader stores COALESCE(fda_version, FDA_DT); a value equal to the
+        # report date is that marker, not an explicit version number.
+        fda_version = version if version and version != report_date else None
+        records.append(VersionRecord(
+            case_id=str(case_id).strip(),
+            primaryid=str(primaryid).strip(),
+            fda_dt=str(report_date).strip() if report_date else None,
+            fda_version=str(fda_version).strip() if fda_version else None,
+        ))
+    return records
 
 
 def _acquire_ingest_lock(conn) -> bool:
@@ -149,12 +192,19 @@ def _persist_run_report(conn, run_id, report) -> None:
     conn.commit()
 
 
-def _dedup_pass(conn, pairs, raw_root) -> loader.LoadStats:
-    dirs = _loaded_quarter_dirs(conn, pairs, raw_root)
+def _dedup_pass(conn, pairs, raw_root, *,
+                allow_loaded_rows: bool = False) -> loader.LoadStats:
+    dirs, from_rows = _loaded_quarter_dirs(
+        conn, pairs, raw_root, allow_loaded_rows=allow_loaded_rows)
     all_records: list[VersionRecord] = []
     for q in sorted(dirs):
         parsed = parse_quarter(dirs[q], q, datasets=("demo",))
         all_records.extend(_version_records_from_demo(parsed["demo"]))
+    for q in sorted(from_rows):
+        records = _version_records_from_loaded_rows(conn, q)
+        print(f"[ingest] dedup: no DEMO file for {q}; deciding its versions "
+              f"from {len(records)} loaded row(s)")
+        all_records.extend(records)
     return loader.apply_dedup(conn, all_records)
 
 
@@ -183,7 +233,8 @@ def main(argv: list[str] | None = None) -> int:
             if not _acquire_ingest_lock(conn):
                 raise SystemExit("Another ingestion run is active (advisory "
                                  "lock held); refusing to run dedup concurrently.")
-            stats = _dedup_pass(conn, pairs, args.raw_root)
+            stats = _dedup_pass(conn, pairs, args.raw_root,
+                                allow_loaded_rows=args.fixtures)
             print(f"[dedup] current={stats.marked_current} stale={stats.marked_stale}")
             return 0
         finally:
@@ -238,7 +289,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.skip_dedup:
             print("[ingest] computing current versions (dedup) across all "
                   "loaded quarters")
-            dedup_stats = _dedup_pass(conn, pairs, args.raw_root)
+            dedup_stats = _dedup_pass(conn, pairs, args.raw_root,
+                                      allow_loaded_rows=args.fixtures)
             print(f"[ingest] current={dedup_stats.marked_current} "
                   f"stale={dedup_stats.marked_stale}")
 

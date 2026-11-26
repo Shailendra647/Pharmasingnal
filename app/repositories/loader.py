@@ -157,7 +157,8 @@ def apply_dedup(conn, version_records: list[VersionRecord]) -> LoadStats:
     database — case_ids absent from the records are flagged stale, so a
     partial record set would wrongly demote out-of-scope cases.
     run_ingestion._dedup_pass guarantees completeness by reading DEMO files
-    for all quarters present in `cases.source_quarter`.
+    for all quarters present in `cases.source_quarter` (or, under `--fixtures`,
+    their already-loaded rows when the sample set has no DEMO file for them).
     """
     winners = select_current_versions(version_records)
     stats = LoadStats()

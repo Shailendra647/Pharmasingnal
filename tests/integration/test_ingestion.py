@@ -144,11 +144,74 @@ def test_missing_demo_files_for_loaded_quarter_fails_loudly(test_db_url, tmp_pat
     from scripts.run_ingestion import main
 
     # In-scope quarter has files; the OTHER loaded quarter (2024q2) does not
-    # exist under this raw root -> dedup must refuse loudly.
-    with pytest.raises(RuntimeError, match="Deduplication needs DEMO files"):
+    # exist under this raw root -> dedup must refuse loudly, naming the
+    # quarter, the path it looked in, and the way forward.
+    with pytest.raises(RuntimeError, match="Deduplication needs DEMO files") as err:
         main(["--quarter-dirs", f"2024q1={fixture_q1}",
               "--raw-root", str(tmp_path),
               "--database-url", test_db_url])
+    message = str(err.value)
+    assert "2024q2" in message and "expected" in message
+    assert "--skip-dedup" in message
+
+
+def test_fixture_rerun_handles_a_loaded_quarter_without_a_fixture_demo(
+        tmp_path, capsys):
+    """`--fixtures` must reproduce locally on a database that holds more.
+
+    The sample set ships DEMO files for 2024q1/q2 only, so a dev database that
+    has since loaded another quarter used to make the CI step die in dedup.
+    That quarter is now decided from the rows it already loaded: the fixture
+    run succeeds without --skip-dedup, the flags do not move, and exactly one
+    current version per case_id still holds.
+    """
+    import psycopg2
+
+    from scripts.create_databases import ensure_database
+    from scripts.migrate import apply_migrations
+    from scripts.run_ingestion import main
+    from tests.conftest import require_database, scratch_database_url
+
+    url = scratch_database_url("pharmasignal_test_fixture_other_quarter")
+    try:
+        ensure_database(url)
+        apply_migrations(url)
+    except psycopg2.OperationalError as exc:
+        require_database(f"PostgreSQL not available: {exc}")
+    conn = psycopg2.connect(url)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            for table in ("case_events", "case_drugs", "cases",
+                          "signal_scores", "data_quality_reports",
+                          "ingest_runs"):
+                cur.execute(f"TRUNCATE {table} RESTART IDENTITY CASCADE")
+    finally:
+        conn.close()
+
+    raw = tmp_path / "raw"        # nothing here: only the fixture dirs exist
+    assert main(["--fixtures", "--raw-root", str(raw),
+                 "--database-url", url]) == 0
+    assert _q(url, "SELECT count(*) FROM cases WHERE is_current")[0][0] == 5
+    capsys.readouterr()
+
+    # The dev database has since loaded a quarter the samples do not cover.
+    _q(url, "UPDATE cases SET source_quarter = '2024q3' "
+            "WHERE source_quarter = '2024q2'")
+    before = _q(url, "SELECT primaryid, is_current FROM cases ORDER BY primaryid")
+
+    assert main(["--fixtures", "--raw-root", str(raw),
+                 "--database-url", url]) == 0
+    out = capsys.readouterr().out
+    assert "no DEMO file for 2024q3" in out
+    # The flags did not move, including the 2024q2 version that now lives in q3.
+    assert _q(url, "SELECT primaryid, is_current FROM cases ORDER BY primaryid") \
+        == before
+    assert _q(url, "SELECT primaryid FROM cases "
+                   "WHERE case_id = '90002' AND is_current")[0][0] == "200001"
+    assert _q(url, "SELECT count(*) FROM (SELECT case_id FROM cases "
+                   "GROUP BY case_id "
+                   "HAVING count(*) FILTER (WHERE is_current) <> 1) bad")[0][0] == 0
 
 
 def test_ingestion_is_idempotent(test_db_url):

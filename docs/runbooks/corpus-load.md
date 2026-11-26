@@ -278,7 +278,11 @@ After all requested quarters load, in the same run:
   locally, the run **fails** with the list of missing quarters rather than
   demoting cases it cannot see. `--skip-dedup` leaves `is_current` untouched
   (useful only when you know the flags are already right); `--dedup-only`
-  recomputes the flags without loading anything.
+  recomputes the flags without loading anything. `--fixtures` is the one
+  exception: the sample set covers 2024q1/q2 only, so any other quarter already
+  in the database is decided from the rows it loaded (same `FDA_DT`/version
+  markers), keeping the CI step reproducible on a dev database without
+  `--skip-dedup`.
 - **Margins**: `refresh_quarter_margins()` rebuilds `quarter_population` and the
   per-quarter drug/event margins from the current cases in the same transaction.
   These are what the signal pages count from, so a corpus whose margins are empty
