@@ -66,9 +66,28 @@ would rather ship no link than a dead one.
 - **Pagination** with prev/last/next and a clamp: `?page=99` lands on the last
   page rather than an empty table. The last 40 pages are read from the end of
   the ordering (`TAIL_READ_PAGES`: reversed order, no OFFSET, at most 1,000
-  rows), so on a million-pair list Last is a 25-row index walk instead of a
-  million-row OFFSET; pages further back are read with an OFFSET under the same
-  5 s statement budget.
+  rows), so the final page sorts 25 rows rather than the half-million before
+  it. A Next link also carries `cursor=v1.<a>.<signal_id>.<query digest>`, and
+  the next page sorts from that key instead of sorting and discarding the rows
+  before it. Measured on the 993,334-row screened view of the 2 M-pair corpus:
+  the exact total is counted once per filter set and cached in the web process
+  for a minute (`_COUNT_TTL_SECONDS`) — 0.32 s here, paid once per walk rather
+  than per page, and the figure that would outgrow the 5 s budget first as the
+  corpus grows. The last page then reads in 0.76 s against 1.54 s for a middle
+  page (1.08 s and 1.86 s end to end with the count), and page 20,001 reads in
+  0.82 s by key against 1.76 s by page number. A page that comes back empty off
+  a cached total — a reload under the cache — is counted again and shown at the
+  page the new number names, so the table is never blank. The total is always a
+  counted number, never an estimate. That is a cheaper sort, not an index seek — the screened filter
+  (`prr_screen OR ror_screen`) has no index that provides this order, so both
+  reads scan the table, and what the key removes is the 496,650 rows sorted
+  and thrown away. The page number remains the contract: the same URL without
+  the cursor renders the same page the slow way, so bookmarks keep working, and
+  a cursor minted for another query (another filter, sort or order) is ignored
+  rather than obeyed. A key is offered only for the `a`/`case_count` orders,
+  which sort a real column; `prr`/`ror`/`chi_square` sort an expression with
+  nothing to leave out (0.65 s keyed against 0.62 s with the OFFSET), so they
+  stay OFFSET pages under the same 5 s statement budget.
 - **Empty state** names the next action (lower the case floor / reset) instead
   of showing zeros.
 

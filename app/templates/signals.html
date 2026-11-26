@@ -164,7 +164,8 @@
     <a href="{{ url_for('pages.signals_page', drug=filters.drug or None, event=filters.event or None,
                         mode=filters.mode, screened_only='1' if filters.screened_only else '0',
                         min_cases=filters.min_cases, sort_by=filters.sort_by, order=filters.order,
-                        page=[signals.page + 1, signals.total_pages]|min) }}"
+                        page=[signals.page + 1, signals.total_pages]|min,
+                        cursor=signals.next_cursor) }}"
        {% if not signals.has_next %}aria-disabled="true"{% endif %} rel="next">Next →</a>
   </span>
 </nav>

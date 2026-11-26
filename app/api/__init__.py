@@ -389,6 +389,9 @@ def signals_page():
         **filters,
         page=request.args.get("page", 1),
         page_size=25,
+        # Optional acceleration for the Next link; the page number above stays
+        # the contract, and a missing or stale cursor just means an OFFSET read.
+        cursor=request.args.get("cursor"),
     )
     return render_template(
         "signals.html",

@@ -162,11 +162,127 @@ def test_the_tail_read_never_reaches_further_than_its_window():
 
 
 def test_a_page_in_the_middle_still_uses_an_offset():
-    """Unchanged, and reported as such: only the tail is cheap."""
+    """Without a key, a middle page is the page number's OFFSET, as before."""
     conn = _RecordingConn(total=1_000_000, rows=[])
     repo.list_signals(conn, screened_only=True, page=20_000, page_size=25)
     assert conn.statements[-1].endswith("LIMIT %s OFFSET %s")
     assert conn.params[-1][-2:] == (25, 499_975)
+
+
+def test_a_next_step_with_a_key_reads_without_an_offset():
+    """The page after a key costs this page, not the 500,000 rows before it."""
+    conn = _RecordingConn(total=1_000_000, rows=[{"signal_id": 1}])
+    repo.list_signals(conn, screened_only=True, page=20_001, page_size=25,
+                      after=(300, 9_000))
+    page_sql = conn.statements[-1]
+    assert "(a, signal_id) <" in page_sql
+    assert " OFFSET " not in page_sql
+    assert conn.params[-1] == (False, 3, 300, 9_000, 25)
+
+
+def test_a_stale_key_falls_back_to_the_page_number():
+    """A key the corpus has moved past must not leave the page blank."""
+    conn = _RecordingConn(total=1_000_000, rows=[])
+    repo.list_signals(conn, screened_only=True, page=20_001, page_size=25,
+                      after=(300, 9_000))
+    assert conn.statements[-1].endswith("LIMIT %s OFFSET %s")
+    assert conn.params[-1][-2:] == (25, 500_000)
+
+
+def test_a_key_is_not_used_for_an_expression_sort_or_past_the_end():
+    conn = _RecordingConn(total=1_000, rows=[{"signal_id": 1}])
+    repo.list_signals(conn, screened_only=True, page=2, page_size=25,
+                      sort_by="prr", after=(300, 9_000))
+    assert "(a, signal_id)" not in conn.statements[-1]
+
+    conn = _RecordingConn(total=1_000, rows=[{"signal_id": 1}])
+    repo.list_signals(conn, screened_only=True, page=99, page_size=25,
+                      after=(300, 9_000))
+    assert "(a, signal_id)" not in conn.statements[-1]      # page was clamped
+
+
+def test_a_cursor_is_only_honoured_for_the_filters_that_produced_it(
+        monkeypatch, test_db_url):
+    from app.services.signal_service import SignalService
+
+    service = SignalService(test_db_url)
+    page = {"items": [{"a": 30, "signal_id": 7}], "total": 1000, "page": 2,
+            "page_size": 25, "total_pages": 40, "has_next": True,
+            "has_prev": True}
+    monkeypatch.setattr(repo, "list_signals", lambda conn, **kw: dict(page))
+    cursor = service.list_signals(drug="ZZLSTDRUG", page=2)["next_cursor"]
+    assert cursor and cursor.startswith("v1.30.7.")
+
+    seen: dict = {}
+
+    def capture(conn, **kwargs):
+        seen.update(kwargs)
+        return dict(page)
+
+    monkeypatch.setattr(repo, "list_signals", capture)
+    service.list_signals(drug="ZZLSTDRUG", page=3, cursor=cursor)
+    assert seen["after"] == (30, 7)
+    service.list_signals(drug="OTHER", page=3, cursor=cursor)
+    assert seen["after"] is None
+    service.list_signals(drug="ZZLSTDRUG", page=3, order="asc", cursor=cursor)
+    assert seen["after"] is None            # another order is another query
+
+
+def test_a_known_total_is_not_counted_again():
+    """A page that already knows the total skips the scan that produces it."""
+    conn = _RecordingConn(total=1_000_000, rows=[{"signal_id": 1}])
+    repo.list_signals(conn, screened_only=True, page=2, page_size=25, total=1_000)
+    assert not [sql for sql in conn.statements if "COUNT(*)" in sql]
+
+
+def test_the_list_total_is_counted_once_per_filter_set(monkeypatch, test_db_url):
+    """A walk through pages pays for the count on its first page only."""
+    from app.services.signal_service import SignalService, clear_profile_caches
+
+    clear_profile_caches()
+    page = {"items": [{"a": 30, "signal_id": 7}], "total": 1000, "page": 2,
+            "page_size": 25, "total_pages": 40, "has_next": True,
+            "has_prev": True}
+    seen: list[dict] = []
+
+    def capture(conn, **kwargs):
+        seen.append(kwargs)
+        return dict(page)
+
+    monkeypatch.setattr(repo, "list_signals", capture)
+    service = SignalService(test_db_url)
+    service.list_signals(drug="ZZLSTDRUG", page=2)
+    service.list_signals(drug="ZZLSTDRUG", page=3)
+    service.list_signals(drug="ZZLSTDRUG", page=4, order="asc")
+    service.list_signals(drug="OTHER", page=2)
+    clear_profile_caches()
+    # None = counted here; 1000 = reused from the cache. Sort and order do not
+    # change the total, so a different order is still the same entry.
+    assert [kw["total"] for kw in seen] == [None, 1000, 1000, None]
+
+
+def test_a_cached_total_past_the_end_is_counted_again(monkeypatch, test_db_url):
+    """A reload under the cache is recounted, not shown as an empty page."""
+    from app.services.signal_service import SignalService, clear_profile_caches
+
+    clear_profile_caches()
+    rows = {"items": [{"a": 30, "signal_id": 7}], "total": 1000, "page": 40,
+            "page_size": 25, "total_pages": 40, "has_next": False,
+            "has_prev": True}
+    empty = dict(rows, items=[])
+    calls: list[dict] = []
+
+    def capture(conn, **kwargs):
+        calls.append(kwargs)
+        return dict(empty if kwargs.get("total") is not None else rows)
+
+    monkeypatch.setattr(repo, "list_signals", capture)
+    service = SignalService(test_db_url)
+    service.list_signals(drug="ZZLSTDRUG", page=2)        # counts and caches
+    result = service.list_signals(drug="ZZLSTDRUG", page=40)
+    clear_profile_caches()
+    assert result["items"]                  # recounted, not blank
+    assert [kw["total"] for kw in calls] == [None, 1000, None]
 
 
 def test_a_list_read_that_times_out_answers_503(client, monkeypatch, test_db_url):

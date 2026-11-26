@@ -109,6 +109,14 @@ _LIST_COLUMNS = """
 TAIL_READ_PAGES = 40
 
 
+# Sorts a key can help: `a` and `case_count` both order by the `a` column, so
+# the rows before the page can be left out of the sort instead of sorted and
+# discarded. The expression sorts (COALESCE(prr, 0) and friends) have nothing
+# to leave out — the whole matched set is sorted either way, measured at 0.65 s
+# keyed against 0.62 s with the OFFSET — so no key is offered for them.
+CURSOR_SORTS = frozenset({"a", "case_count"})
+
+
 def _list_page_query(where_sql: str, order_sql: str, *,
                      limit: int, offset: int | None = None
                      ) -> tuple[str, list[Any]]:
@@ -136,14 +144,22 @@ def list_signals(
     order: str = "desc",
     page: int = 1,
     page_size: int = 25,
+    total: int | None = None,
+    after: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Search and paginate disproportionality signals from signal_scores.
 
-    The last pages are read from the end of the ordering: the final page walks
-    25 rows of the index instead of 1,000,000 with an OFFSET, so the tail of a
-    million-pair list is reachable inside the statement budget. Pages further
-    back are read with an OFFSET, under the budget, as before. A page past the
-    end is the last page, never an empty table.
+    A page is located by its number. Two reads make that cheap at the edges:
+    the last pages are read from the end of the ordering (25 rows sorted, no
+    OFFSET), and a Next step that carries `after = (a, signal_id)` sorts from
+    that key, so a middle page costs the rows from here rather than the list
+    before it. Pages without a key are read with an OFFSET under the statement
+    budget. A page past the end is the last page, never an empty table.
+
+    The count is the part that scans whatever the filter matches. A caller that
+    already has the total for these filters (the service caches it) passes it
+    as `total` and it is not counted again here; sorting and paging do not
+    change that count.
     """
     # The count and the page both scan whatever the filter matches, and an
     # OFFSET in the middle of the list still costs what it costs; a fixed
@@ -166,11 +182,14 @@ def list_signals(
 
     page = max(1, int(page))
     page_size = max(1, min(100, int(page_size)))
+    requested_page = page    # before the clamp below: a page past the end reads
+                             # the last page, so it must not use a key
 
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         # Total count for pagination
-        cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}", tuple(params))
-        total = cur.fetchone()["total"]
+        if total is None:
+            cur.execute(f"SELECT COUNT(*) AS total FROM signal_scores WHERE {where_sql}", tuple(params))
+            total = cur.fetchone()["total"]
         total_pages = math.ceil(total / page_size) if total > 0 else 1
         # The page number is clamped before the rows are read, so the last page
         # is also the answer to ?page=999999.
@@ -179,20 +198,41 @@ def list_signals(
         remaining = max(0, total - offset)          # rows from here to the end
         page_rows = min(page_size, remaining)
 
-        if total and remaining <= page_size * TAIL_READ_PAGES:
-            # Inside the tail window: take the rows from the end backwards and
-            # turn them around. Cost is `remaining` rows of index walk, not
-            # `offset` — 25 for the last page of any size of list, and never
-            # more than the window, however far the reader has paged.
-            sql, tail_params = _list_page_query(
-                where_sql, reverse_order_sql, limit=remaining)
-            cur.execute(sql, tuple(params + tail_params))
-            rows = list(reversed(cur.fetchall()))[:page_rows]
-        else:
+        rows: list[Any] = []
+        if (after is not None and col == "a"
+                and requested_page <= total_pages):
+            # A Next step: the sort starts after the last row of the page it
+            # came from, so a middle page sorts this page's worth of rows
+            # instead of everything before it (measured on the 993,334-row
+            # screened view: the whole read of page 20,001 went 1.76 s ->
+            # 0.82 s). It is a cheaper sort, not a seek — the screened filter
+            # has no index that provides this order, so both reads scan the
+            # table. A key the corpus has moved past reads nothing here and
+            # falls through to the page number below, so the page is never
+            # blank.
+            comparison = "<" if dir_sql == "DESC" else ">"
             sql, page_params = _list_page_query(
-                where_sql, order_sql, limit=page_size, offset=offset)
-            cur.execute(sql, tuple(params + page_params))
+                f"{where_sql} AND (a, signal_id) {comparison} (%s, %s)",
+                order_sql, limit=page_size)
+            cur.execute(sql, tuple(params + [after[0], after[1]] + page_params))
             rows = cur.fetchall()
+
+        if not rows:
+            if total and remaining <= page_size * TAIL_READ_PAGES:
+                # Inside the tail window: take the rows from the end backwards
+                # and turn them around. Cost is `remaining` rows read and
+                # sorted, not `offset` — 25 for the last page of any size of
+                # list, and never more than the window, however far the reader
+                # has paged.
+                sql, tail_params = _list_page_query(
+                    where_sql, reverse_order_sql, limit=remaining)
+                cur.execute(sql, tuple(params + tail_params))
+                rows = list(reversed(cur.fetchall()))[:page_rows]
+            else:
+                sql, page_params = _list_page_query(
+                    where_sql, order_sql, limit=page_size, offset=offset)
+                cur.execute(sql, tuple(params + page_params))
+                rows = cur.fetchall()
         items = [dict(row) for row in rows]
 
     return {

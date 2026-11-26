@@ -5,6 +5,7 @@ and dashboard statistics.
 """
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from copy import deepcopy
@@ -23,8 +24,59 @@ SCIENTIFIC_DISCLAIMER = (
     "not causality, incidence rates, or clinical risk probability."
 )
 
+# A Next link can carry the last row it showed, so the next page's sort starts
+# there instead of sorting and discarding the rows before it. The token is an
+# accelerator only: the page number stays the URL contract, and a token that
+# does not belong to this query is ignored rather than rejected.
+CURSOR_VERSION = "v1"
+
+
+def _query_key(filters: dict[str, Any]) -> str:
+    """Short digest of the query a token belongs to: its filters and its order.
+
+    Taken from the sanitised filter set rather than from a list of arguments,
+    so a filter added later is covered without a second place to remember.
+    """
+    canonical = "|".join(f"{name}={value!r}"
+                         for name, value in sorted(filters.items()))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def _parse_cursor(value: str | None, *, key: str) -> tuple[int, int] | None:
+    """(a, signal_id) from a Next token, or None when it is not this query's."""
+    parts = (value or "").split(".")
+    if len(parts) != 4 or parts[0] != CURSOR_VERSION or parts[3] != key:
+        return None
+    try:
+        return int(parts[1]), int(parts[2])
+    except ValueError:
+        return None
+
+
+def _next_cursor(result: dict, *, sort_by: str, key: str) -> str | None:
+    """The token a Next link carries, or None when a key would not help."""
+    # A reload between the count and the page can leave `has_next` true with no
+    # rows read, so the empty page is checked before the last row is taken.
+    if (sort_by not in repo.CURSOR_SORTS or not result["has_next"]
+            or not result["items"]):
+        return None
+    last = result["items"][-1]
+    return ".".join((CURSOR_VERSION, str(int(last["a"])),
+                     str(int(last["signal_id"])), key))
+
+
 _CACHE_TTL_SECONDS = 300  # 5 minutes
 _MAX_CACHE_ENTRIES = 200
+
+# The exact total is the one number a page cannot derive from its own rows, and
+# counting it scans whatever the filter matches (0.32 s on the 993,334-row
+# screened view): the first thing on the list path that would outgrow the 5 s
+# budget as the corpus grows. Counted once per filter set and reused for a
+# minute, a walk through pages runs one COUNT(*), not one per page. A minute
+# keeps a reload's new total close, and a count older than that is retaken.
+_COUNT_TTL_SECONDS = 60
+_COUNTED_FILTERS = ("drug", "event", "mode", "screened_only", "prr_screen",
+                    "ror_screen", "min_cases")
 
 
 class ProfileCache:
@@ -84,12 +136,20 @@ class ProfileCache:
 
 _DRUG_PROFILE_CACHE = ProfileCache()
 _EVENT_PROFILE_CACHE = ProfileCache()
+_COUNT_CACHE = ProfileCache(ttl_seconds=_COUNT_TTL_SECONDS)
+
+
+def _count_key(filters: dict[str, Any]) -> tuple[str, str]:
+    """Cache key for a filter set's total; its sort and order do not change it."""
+    counted = sorted((name, filters[name]) for name in _COUNTED_FILTERS)
+    return "signals", "|".join(f"{name}={value!r}" for name, value in counted)
 
 
 def clear_profile_caches() -> None:
-    """Clear in-memory profile caches."""
+    """Clear in-memory profile caches and the cached list totals."""
     _DRUG_PROFILE_CACHE.clear()
     _EVENT_PROFILE_CACHE.clear()
+    _COUNT_CACHE.clear()
 
 
 class SignalService:
@@ -122,6 +182,7 @@ class SignalService:
         order: str = "desc",
         page: int = 1,
         page_size: int = 25,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         """List and paginate disproportionality signals."""
         # Sanitize pagination
@@ -146,34 +207,46 @@ class SignalService:
 
         order = "asc" if str(order).lower() == "asc" else "desc"
 
+        filters = {
+            "drug": drug,
+            "event": event,
+            "mode": mode,
+            "screened_only": screened_only,
+            "prr_screen": prr_screen,
+            "ror_screen": ror_screen,
+            "min_cases": min_cases,
+            "sort_by": sort_by,
+            "order": order,
+        }
+        key = _query_key(filters)
+        after = _parse_cursor(cursor, key=key)
+
+        # The total is exact or it is not shown. Instead of approximating it,
+        # one count per filter set is shared by the pages that filter returns.
+        count_key = _count_key(filters)
+        cached = _COUNT_CACHE.get(count_key)
+        total = cached[0]["total"] if cached else None
+
         conn = repo.connect(self.database_url)
         try:
-            result = repo.list_signals(
-                conn,
-                drug=drug,
-                event=event,
-                mode=mode,
-                screened_only=screened_only,
-                prr_screen=prr_screen,
-                ror_screen=ror_screen,
-                min_cases=min_cases,
-                sort_by=sort_by,
-                order=order,
-                page=page,
-                page_size=page_size,
-            )
+            result = repo.list_signals(conn, page=page, page_size=page_size,
+                                       after=after, total=total, **filters)
+            counted = total is None
+            if total is not None and not result["items"] and result["page"] > 1:
+                # The cached total outlived the corpus it counted, so the page
+                # it asked for is past the end now: count again and show the
+                # page the new number names rather than an empty table.
+                result = repo.list_signals(conn, page=page, page_size=page_size,
+                                           after=after, total=None, **filters)
+                counted = True
+            if counted:
+                # Only a fresh count is stored, so an entry's minute starts
+                # when it was counted, not when it was last used.
+                _COUNT_CACHE.set(count_key, {"total": result["total"]}, 200)
+            result["next_cursor"] = _next_cursor(result, sort_by=sort_by,
+                                                key=key)
             result["status"] = "ok"
-            result["filters"] = {
-                "drug": drug,
-                "event": event,
-                "mode": mode,
-                "screened_only": screened_only,
-                "prr_screen": prr_screen,
-                "ror_screen": ror_screen,
-                "min_cases": min_cases,
-                "sort_by": sort_by,
-                "order": order,
-            }
+            result["filters"] = filters
             result["scientific_disclaimer"] = SCIENTIFIC_DISCLAIMER
             return result
         finally:

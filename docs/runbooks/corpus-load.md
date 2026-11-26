@@ -425,12 +425,21 @@ to ~4 MB. What was unbounded was **time**. Two budgets now bound it
 **Paging to the end.** `list_signals` reads the last pages from the end of the
 ordering: inside a window of `TAIL_READ_PAGES` (40) pages from the last one, it
 asks for the rows in the reverse order with no OFFSET and turns them around, so
-the final page of any size of list costs 25 rows of index walk instead of a
-million-row OFFSET (`app/repositories/signal_repository.py`). The page number is
-clamped to the last page before the rows are read, so `?page=999999` is also
-the last page. The window is what keeps this honest — a page in the *middle* of
-the list is still an OFFSET page, and if it overruns the 5 s budget it answers
-503 as it did before.
+the final page of any size of list sorts 25 rows instead of the half-million
+before it (`app/repositories/signal_repository.py`). The page number is clamped
+to the last page before the rows are read, so `?page=999999` is also the last
+page. A page in the *middle* of the list is still an OFFSET page unless the
+Next link's `cursor` key says where it starts (see `docs/ux/03-pages.md`); a
+page that overruns the 5 s budget answers 503 as it did before.
+
+**The list's total.** The exact total of a filter set is counted once and cached
+in the web process for a minute (`_COUNT_TTL_SECONDS` in
+`app/services/signal_service.py`), so a walk through pages pays the count once
+instead of once per page — on a 993,334-row screened view that is 0.32 s paid
+per walk. `clear_profile_caches()` drops it, and after a corpus load either
+wait the minute out or restart the web workers (each worker caches its own). A
+page whose cached total is stale is counted again before it is rendered, so the
+cache cannot leave a table blank.
 
 If a deep page starts answering 503 on the real corpus, that is the budget
 doing its job, not a bug: raise `DB_LIST_STATEMENT_TIMEOUT_MS` only together
