@@ -191,6 +191,63 @@ def test_data_quality_page_renders_on_empty_database():
     assert "No ingestion quality report" in res.get_data(as_text=True)
 
 
+def test_audit_failure_does_not_read_provenance(client, test_db_url, monkeypatch):
+    """The failure branch must not open a connection of its own.
+
+    Provenance for the run summary is a second read; on the branch that exists
+    because the database could not be read, it used to cost a fresh connect
+    (up to 5 s) on top of the failure. The page's whole job there is to report
+    that failure, so the summary is assembled without provenance instead.
+    """
+    from app.repositories import system_repository
+
+    def provenance_must_not_be_read(*args, **kwargs):
+        raise AssertionError(
+            "the audit failure path opened a connection to read provenance")
+
+    def audit_reads_fail(*args, **kwargs):
+        raise psycopg2.OperationalError("connection already closed")
+
+    # Sanity: with the audit working, the run's own provenance is read and used.
+    real_provenance = system_repository.ingest_run_provenance
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(args)
+        return real_provenance(*args, **kwargs)
+
+    monkeypatch.setattr(system_repository, "ingest_run_provenance", spy)
+
+    healthy = client.get("/api/data-quality").get_json()["audit"]
+    assert calls, "the healthy audit path must read the run's provenance"
+    assert healthy["run"]["run_id"] is not None
+    assert healthy["run"]["code_revision"] == _q(
+        test_db_url,
+        "SELECT code_revision FROM ingest_runs WHERE run_id = %s"
+        % int(healthy["run"]["run_id"]),
+    )[0][0]
+
+    # Now the audit reads fail: the summary must come from the empty provenance
+    # rather than from another connection attempt.
+    monkeypatch.setattr(system_repository, "live_quality_counts", audit_reads_fail)
+    monkeypatch.setattr(system_repository, "ingest_run_provenance",
+                        provenance_must_not_be_read)
+
+    data = client.get("/api/data-quality").get_json()
+    audit = data["audit"]
+    assert audit["error"].startswith("OperationalError")
+    assert "could not be computed" in audit["notes"][0]
+    assert audit["run"]["run_id"] is not None
+    assert audit["run"]["code_revision"] is None
+    assert audit["run"]["archive_sha256s"] == {}
+    assert audit["provenance"] == {"archives": [], "code_revisions": [],
+                                   "missing_quarters": []}
+
+    # And the page renders the failure instead of raising.
+    html = client.get("/data-quality").get_data(as_text=True)
+    assert "500 Internal Server Error" not in html
+
+
 # ---------------------------------------------------------------------
 # 1.4 — formatting bugs
 # ---------------------------------------------------------------------

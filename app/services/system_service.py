@@ -14,6 +14,13 @@ _AUDIT_CACHE: dict[str, tuple[float, dict]] = {}
 _AUDIT_TTL_SECONDS = 300
 
 
+# Nothing was read, so the run summary carries no provenance. Used by the
+# audit's failure branch, which must not open a connection of its own: a second
+# connect (up to 5 s) would be added to the very page whose job is to report
+# that the database could not be reached.
+_NO_PROVENANCE = {"archive_sha256s": {}, "code_revision": None}
+
+
 def clear_audit_cache() -> None:
     """Drop cached audit payloads (tests, and callers after a load)."""
     _AUDIT_CACHE.clear()
@@ -129,7 +136,8 @@ class SystemService:
         now = time.time()
         if _cache_allowed() and cached and now - cached[0] < _AUDIT_TTL_SECONDS:
             audit = dict(cached[1]["audit"])
-            audit["run"] = self._run_summary(entry)
+            audit["run"] = self._run_summary(entry,
+                                             cached[1]["run_provenance"])
             return cached[1]["counts"], audit
 
         try:
@@ -147,7 +155,7 @@ class SystemService:
                 "provenance": {"archives": [], "code_revisions": [],
                                "missing_quarters": []},
                 "notes": ["Audit could not be computed; database unreachable."],
-                "run": self._run_summary(entry),
+                "run": self._run_summary(entry, _NO_PROVENANCE),
             }
             return {}, error
 
@@ -236,6 +244,10 @@ class SystemService:
                 + " — their data is DB-verified, but stage totals exclude them."
             )
 
+        # Every read above was answered, so this single-row read is safe; a
+        # failure here is swallowed rather than losing the whole audit.
+        run_provenance = self._run_provenance(entry)
+
         generated_at = datetime.now(timezone.utc).isoformat()
         audit = {
             "generated_at": generated_at,
@@ -251,21 +263,32 @@ class SystemService:
             "notes": notes,
         }
         _AUDIT_CACHE[self.database_url] = (now, {"counts": counts,
-                                                  "audit": audit})
+                                                  "audit": audit,
+                                                  "run_provenance": run_provenance})
         out = dict(audit)
-        out["run"] = self._run_summary(entry)
+        out["run"] = self._run_summary(entry, run_provenance)
         return counts, out
 
-    def _run_summary(self, entry: dict) -> dict:
+    def _run_provenance(self, entry: dict) -> dict:
+        """What the served run was built from, empty when unreadable."""
+        try:
+            return repo.ingest_run_provenance(self.database_url,
+                                              entry.get("run_id"))
+        except Exception:
+            return _NO_PROVENANCE
+
+    def _run_summary(self, entry: dict, provenance: dict | None = None) -> dict:
+        """Summary of the run whose report is served alongside the audit.
+
+        ``provenance`` is supplied by the caller. The audit's failure branch
+        passes ``_NO_PROVENANCE`` so it never opens a connection while the
+        database is known to be failing. ``None`` means "read it now", which
+        is only safe once a read has just succeeded.
+        """
         report = entry.get("report") or {}
         generated_at = entry.get("generated_at") or report.get("generated_at")
-        try:
-            provenance = repo.ingest_run_provenance(self.database_url,
-                                                    entry.get("run_id"))
-        except Exception:
-            # The summary is also built on the database-unreachable path, so a
-            # failed provenance read must not mask the audit's own error.
-            provenance = {"archive_sha256s": {}, "code_revision": None}
+        if provenance is None:
+            provenance = self._run_provenance(entry)
         return {
             "run_id": entry.get("run_id"),
             "quarters": list(entry.get("quarters") or report.get("quarters") or []),
