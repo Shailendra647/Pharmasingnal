@@ -1,0 +1,261 @@
+{% extends "ds_base.html" %}
+
+{% block title %}What changed — quarter-over-quarter refresh report{% endblock %}
+{% block meta_description %}The diff between two quarters' stored scores: signals that appeared or dropped out, quarterly verdicts that moved, and dossiers whose label corpus or figures changed.{% endblock %}
+
+{% macro prr(value) -%}
+  {%- if value is not none -%}{{ '%.2f'|format(value) }}{%- else -%}—{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<header class="ds-page-header">
+  <p class="ds-eyebrow">Refresh report &middot; quarter over quarter</p>
+  <h1 class="ds-page-header__title">What changed</h1>
+  {% if report.available %}
+  <p class="ds-page-header__standfirst">
+    {{ report.quarters.previous }} &rarr; {{ report.quarters.latest }}. What the stored scores
+    say is different between the two quarters: pairs that started or stopped clearing the
+    screen, quarterly verdicts that moved, and dossiers whose label corpus or figures changed
+    since the copy before them. Nothing on this page is a statement about risk.
+  </p>
+  <div class="ds-meta">
+    <span class="ds-meta__item">{{ report.quarters.previous }} &rarr; {{ report.quarters.latest }}</span>
+    <span class="ds-meta__item">all suspect drugs</span>
+    <span class="ds-meta__item">{{ report.candidates|number_format }} {{ plural(report.candidates, 'pair met', 'pairs met') }} the case floor in either quarter</span>
+    {% if report.refresh %}
+    <span class="ds-meta__item">
+      Last refresh job: {{ report.refresh.quarter }} &middot; {{ report.refresh.status }}
+      {%- if report.refresh.finished_at %} &middot; {{ report.refresh.finished_at.strftime('%d %B %Y %H:%M') }}{% endif %}
+    </span>
+    {% endif %}
+    <span class="ds-meta__item">Generated {{ report.generated_display }}</span>
+  </div>
+  {% endif %}
+</header>
+
+{% if not report.available %}
+<div class="ds-state">
+  <p class="ds-state__kicker">Nothing to compare</p>
+  <p class="ds-state__title">A quarter-over-quarter diff needs two loaded quarters</p>
+  <p class="ds-state__body">{{ report.reason }}</p>
+</div>
+{% else %}
+
+<section class="ds-section" id="change-summary" aria-labelledby="change-summary-title">
+  <h2 id="change-summary-title">At a glance</h2>
+  <div class="ds-scorecard">
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">Appeared</span>
+      <strong class="ds-scorecard__value">{{ report.appeared_total|number_format }}</strong>
+      <span class="ds-scorecard__sub">cleared the quarterly screen in {{ report.quarters.latest }} but not in {{ report.quarters.previous }}</span>
+    </div>
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">Dropped out</span>
+      <strong class="ds-scorecard__value">{{ report.dropped_total|number_format }}</strong>
+      <span class="ds-scorecard__sub">cleared it in {{ report.quarters.previous }} but not in {{ report.quarters.latest }}</span>
+    </div>
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">Verdicts moved</span>
+      <strong class="ds-scorecard__value">{{ report.verdict_moves_total|number_format }}</strong>
+      <span class="ds-scorecard__sub">quarterly-profile verdict changed between the two quarters</span>
+    </div>
+    <div class="ds-scorecard__card">
+      <span class="ds-scorecard__label">Dossier inputs changed</span>
+      <strong class="ds-scorecard__value">{{ report.dossier_changes|length|number_format }}{% if report.dossier_truncated %}+{% endif %}</strong>
+      <span class="ds-scorecard__sub">newest stored copy differs from the one before it</span>
+    </div>
+  </div>
+</section>
+
+<section class="ds-section" id="screening-changes" aria-labelledby="screening-changes-title">
+  <h2 id="screening-changes-title">Signals that appeared or dropped out</h2>
+  <p class="ds-prose">
+    A pair counts as screened in a quarter when that quarter's own PRR reaches
+    {{ report.thresholds.elevated_prr|number2 }} with at least
+    {{ report.thresholds.min_cases }} pair cases and
+    {{ report.thresholds.min_drug_cases }} drug cases behind the denominator.
+    Only the first {{ report.list_limit }} are listed; the totals above cover every
+    pair examined.
+  </p>
+  {% if report.screening_changes %}
+  <div class="ds-table-wrap">
+    <table class="ds-table ds-table--compact" id="screening-changes-table">
+      <caption>Pairs whose quarterly screening status changed between {{ report.quarters.previous }} and {{ report.quarters.latest }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Drug</th>
+          <th scope="col">Reaction</th>
+          <th scope="col">Change</th>
+          <th scope="col" class="num">{{ report.quarters.previous }} cases</th>
+          <th scope="col" class="num">{{ report.quarters.latest }} cases</th>
+          <th scope="col" class="num">{{ report.quarters.previous }} qPRR</th>
+          <th scope="col" class="num">{{ report.quarters.latest }} qPRR</th>
+          <th scope="col" class="num">Pooled PRR</th>
+          <th scope="col"><span class="ds-visually-hidden">Open</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in report.screening_changes %}
+        <tr>
+          <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
+          <td>
+            <span class="ds-verdict ds-verdict--{{ 'consistent' if row.change == 'appeared' else 'review' }}">
+              <span class="ds-verdict__label">{{ row.change_label }}</span>
+            </span>
+          </td>
+          <td class="num">{{ row.previous_a|number_format }}</td>
+          <td class="num">{{ row.latest_a|number_format }}</td>
+          <td class="num">{{ prr(row.previous_prr) }}</td>
+          <td class="num">{{ prr(row.latest_prr) }}</td>
+          <td class="num">{{ prr(row.pooled_prr) }}</td>
+          <td><a href="/signals/{{ row.signal_id }}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="ds-prose">No pair changed its quarterly screening status between these quarters.</p>
+  {% endif %}
+</section>
+
+<section class="ds-section" id="verdict-changes" aria-labelledby="verdict-changes-title">
+  <h2 id="verdict-changes-title">Verdicts that moved</h2>
+  <p class="ds-prose">
+    The quarterly-profile verdict — the same check the signal page prints as
+    &ldquo;Quarterly consistency&rdquo; — run over the stored quarterly counts ending at
+    each quarter. &ldquo;Insufficient evidence&rdquo; means fewer than
+    {{ report.thresholds.min_baseline_quarters }} evaluable baseline quarters, not a
+    clean pair.
+  </p>
+  {% if report.verdict_moves %}
+  <div class="ds-table-wrap">
+    <table class="ds-table ds-table--compact" id="verdict-changes-table">
+      <caption>Quarterly verdicts that changed between {{ report.quarters.previous }} and {{ report.quarters.latest }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Drug</th>
+          <th scope="col">Reaction</th>
+          <th scope="col">{{ report.quarters.previous }} verdict</th>
+          <th scope="col">{{ report.quarters.latest }} verdict</th>
+          <th scope="col" class="num">Evaluable quarters</th>
+          <th scope="col" class="num">Elevated quarters</th>
+          <th scope="col" class="num">{{ report.quarters.latest }} qPRR</th>
+          <th scope="col"><span class="ds-visually-hidden">Open</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in report.verdict_moves %}
+        <tr>
+          <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
+          <td>
+            <span class="ds-verdict ds-verdict--{{ row.previous.modifier }}">
+              <span class="ds-verdict__label">{{ row.previous.label }}</span>
+            </span>
+          </td>
+          <td>
+            <span class="ds-verdict ds-verdict--{{ row.latest.modifier }}">
+              <span class="ds-verdict__label">{{ row.latest.label }}</span>
+            </span>
+          </td>
+          <td class="num">{{ row.quarters_evaluable }}</td>
+          <td class="num">{{ row.quarters_elevated }}</td>
+          <td class="num">{{ prr(row.latest_prr) }}</td>
+          <td><a href="/signals/{{ row.signal_id }}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="ds-prose">No pair's quarterly verdict changed between these quarters.</p>
+  {% endif %}
+</section>
+
+{% endif %}
+
+<section class="ds-section" id="dossier-changes" aria-labelledby="dossier-changes-title">
+  <h2 id="dossier-changes-title">Dossiers whose label corpus or figures changed</h2>
+  <p class="ds-prose">
+    Each stored dossier records the two fingerprints it was computed from: a
+    <em>corpus revision</em> over the drug's label chunks and recorded product name,
+    and a <em>figures fingerprint</em> over the stored 2×2 and derived statistics. A
+    row here means the newest copy for that pair disagrees with the copy before it on
+    one or both — the previous answer is still readable at its own permalink.
+  </p>
+  {% if report.dossier_changes %}
+  <div class="ds-table-wrap">
+    <table class="ds-table ds-table--compact" id="dossier-changes-table">
+      <caption>Stored dossiers whose newest copy differs from the previous copy's input fingerprints</caption>
+      <thead>
+        <tr>
+          <th scope="col">Drug</th>
+          <th scope="col">Reaction</th>
+          <th scope="col">Mode</th>
+          <th scope="col">What changed</th>
+          <th scope="col" class="num">Copies kept</th>
+          <th scope="col">Newest copy</th>
+          <th scope="col"><span class="ds-visually-hidden">Open</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in report.dossier_changes %}
+        <tr>
+          <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
+          <td>{{ row.mode_label }}</td>
+          <td>
+            {% if row.label_changed %}label corpus{% if row.figures_changed %} and figures{% endif %}
+            {%- elif row.figures_changed %}figures{% endif %}
+          </td>
+          <td class="num">{{ row.copies }}</td>
+          <td>
+            {{ row.status|replace('_', ' ')|lower }}
+            <span class="ds-table__quarters">&middot; {{ row.computed_at.strftime('%d %B %Y %H:%M') }}</span>
+          </td>
+          <td><a href="/dossiers/{{ row.id }}">Dossier</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if report.dossier_truncated %}
+  <p class="ds-meta">Showing the {{ report.list_limit }} most recent changes; older ones exist.</p>
+  {% endif %}
+  {% else %}
+  <p class="ds-prose">No stored dossier has changed its label corpus or figures since the copy before it.</p>
+  {% endif %}
+</section>
+
+<section class="ds-section" id="change-method" aria-labelledby="change-method-title">
+  <h2 id="change-method-title">How this report is built</h2>
+  <ul class="ds-dossier-list">
+    <li>
+      <strong>Read-only.</strong> Every figure comes from tables the pipeline already
+      writes — pooled and quarterly scores, the per-quarter margin tables, and the stored
+      dossier copies. The page runs no computation against individual case reports and
+      writes nothing.
+    </li>
+    <li>
+      <strong>Bounded.</strong> Screening changes and verdicts are examined for the
+      {{ report.candidate_limit|number_format }} pairs with the deepest case counts in the
+      two compared quarters, ranked by the latest quarter; the page says how many pairs
+      met the case floor rather than implying full-corpus coverage.
+    </li>
+    <li>
+      <strong>Quarterly PRR</strong> uses the same continuity-corrected 2×2 and the same
+      thresholds as the signal page: elevated at
+      {{ report.thresholds.elevated_prr|number2 }}, below background at
+      {{ report.thresholds.background_prr|number2 }}, with at least
+      {{ report.thresholds.min_drug_cases }} drug cases in the quarter.
+    </li>
+    <li>
+      <strong>No causality, no advice.</strong> A pair appearing, dropping out or moving
+      between verdicts describes how reporting changed between two quarters, not how risk
+      changed.
+    </li>
+  </ul>
+</section>
+{% endblock %}
