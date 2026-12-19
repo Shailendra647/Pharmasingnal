@@ -1,0 +1,183 @@
+{% extends "ds_base.html" %}
+
+{% block title %}PharmaSignal — what is being reported about a drug{% endblock %}
+{% block meta_description %}Screen the public FAERS corpus for drug–reaction pairs, then see what makes a signal survive scrutiny. Disproportionality of reporting, not risk.{% endblock %}
+
+{% block content %}
+<section class="ds-hero" aria-labelledby="home-title">
+  <p class="ds-eyebrow">
+    {% if corpus.quarter_first %}FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }} &middot;{% else %}No corpus loaded &middot;{% endif %}
+    {{ corpus.cases_current|number_format }} {{ plural(corpus.cases_current, 'report') }} &middot;
+    {{ corpus.screened_pairs|number_format }} screened {{ plural(corpus.screened_pairs, 'pair') }}
+  </p>
+  <h1 class="ds-hero__title" id="home-title">
+    What is being reported about a drug &mdash; and what should make you doubt it?
+  </h1>
+  <p class="ds-hero__lede">
+    Every drug&ndash;reaction pair in the public FAERS corpus is screened with the same
+    three rules. A pair that screens positive is a reporting pattern, not a risk
+    &mdash; so each answer also shows the checks that decide how far you can trust it.
+  </p>
+
+  <div class="ds-search" id="search">
+    <div class="ds-search__modes" role="group" aria-label="Search by">
+      <button type="button" class="ds-search__mode" data-mode="drug" aria-pressed="true">Drug</button>
+      <button type="button" class="ds-search__mode" data-mode="event" aria-pressed="false">Reaction</button>
+    </div>
+    <form class="ds-combo" action="/signals" method="get" id="home-search" role="search">
+      <label class="ds-visually-hidden" for="search-input">Drug or reaction name</label>
+      <div class="ds-search__row">
+        <input
+          class="ds-search__input"
+          id="search-input"
+          name="drug"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Start typing a drug name{% if featured.examples.drugs %}, e.g. {{ featured.examples.drugs[0].name }}{% endif %}"
+          role="combobox"
+          aria-expanded="false"
+          aria-autocomplete="list"
+          aria-controls="search-list"
+          aria-describedby="search-hint">
+        <button class="ds-btn ds-search__submit" type="submit">Open</button>
+      </div>
+      <ul class="ds-combo__list" id="search-list" role="listbox" aria-label="Suggestions" hidden></ul>
+    </form>
+    <p class="ds-search__hint" id="search-hint">
+      Suggestions come from the normalized vocabulary in the database. Arrow keys move,
+      Enter opens, Escape closes.
+    </p>
+    {% if corpus.cases_current and (featured.examples.drugs or featured.examples.events) %}
+    {# Examples are read from the loaded corpus, never written into the
+       template: a chip is a promise that the page behind it exists. #}
+    <p class="ds-chips">
+      Try
+      {% for drug in featured.examples.drugs %}<a href="{{ drug_url(drug.name) }}">{{ drug.name }}</a>{% endfor %}
+      {% for event in featured.examples.events %}<a href="{{ event_url(event.name) }}">{{ event.name }}</a>{% endfor %}
+    </p>
+    {% endif %}
+  </div>
+</section>
+
+{% if featured.case_files_shown %}
+<section class="ds-section" aria-labelledby="case-files">
+  <h2 id="case-files">{{ 'Four case files' if featured.case_files_shown == 4 else 'Case files' }}</h2>
+  <p class="ds-prose">
+    All four pairs screen positive. What separates them is what the checks found next:
+    a reporting artifact, a labelled risk whose magnitude is publicity, a confounded
+    pair, and an effect that holds up.
+  </p>
+  {% if featured.case_files_shown < 4 %}
+  <p class="ds-note">
+    This corpus holds {{ featured.case_files_shown }} of the four case files. A case
+    file is listed only while its reports are loaded, so nothing on this page links
+    to a pair the data cannot answer.
+  </p>
+  {% endif %}
+
+  <ol class="ds-casefiles">
+    {% if 'DAPAGLIFLOZIN' in featured.drugs and 'DEATH' in featured.events %}
+    <li class="ds-casefile">
+      <p class="ds-casefile__index">Case file 01</p>
+      <h3 class="ds-casefile__title">
+        <a href="/drugs/DAPAGLIFLOZIN">DAPAGLIFLOZIN / DEATH</a>
+      </h3>
+      <p class="ds-casefile__verdict">
+        <span class="ds-verdict ds-verdict--artifact ds-verdict--plain">
+          <span class="ds-verdict__glyph" aria-hidden="true">&#9632;</span>
+          <span class="ds-verdict__label">Reporting pattern artifact</span>
+        </span>
+      </p>
+      <p class="ds-casefile__body">
+        For six quarters the pair's quarterly PRR sat below background (0.3&ndash;0.9).
+        Then 2025q3&ndash;q4 arrived: single-event DEATH-only reports were 97% and 95% of the
+        pair's cases, 98% filed from the US and 91% by reporters of unknown qualification.
+        The pooled PRR of 5.17 is that burst, averaged over everything.
+      </p>
+    </li>
+    {% endif %}
+
+    {% if 'DEPO-PROVERA' in featured.drugs and 'MENINGIOMA' in featured.events %}
+    <li class="ds-casefile">
+      <p class="ds-casefile__index">Case file 02</p>
+      <h3 class="ds-casefile__title">
+        <a href="/drugs/DEPO-PROVERA">DEPO-PROVERA / MENINGIOMA</a>
+      </h3>
+      <p class="ds-casefile__verdict">
+        <span class="ds-verdict ds-verdict--review ds-verdict--plain">
+          <span class="ds-verdict__glyph" aria-hidden="true">&#9650;</span>
+          <span class="ds-verdict__label">Review as possibly confounded</span>
+        </span>
+      </p>
+      <p class="ds-casefile__body">
+        Meningioma is a labelled risk, and the co-events &mdash; olfactory-groove meningioma,
+        unilateral blindness &mdash; are clinically coherent. But the share of the drug's own
+        reports that mention it rose from 1.1% to 73.3% as regulatory action and
+        litigation publicity spread. A PRR of 2,428 is notoriety as much as occurrence.
+      </p>
+    </li>
+    {% endif %}
+
+    {% if 'DUPIXENT' in featured.drugs and 'CONDITION AGGRAVATED' in featured.events %}
+    <li class="ds-casefile">
+      <p class="ds-casefile__index">Case file 03</p>
+      <h3 class="ds-casefile__title">
+        <a href="/drugs/DUPIXENT">DUPIXENT / CONDITION AGGRAVATED</a>
+      </h3>
+      <p class="ds-casefile__verdict">
+        <span class="ds-verdict ds-verdict--review ds-verdict--plain">
+          <span class="ds-verdict__glyph" aria-hidden="true">&#9650;</span>
+          <span class="ds-verdict__label">Review as possibly confounded</span>
+        </span>
+      </p>
+      <p class="ds-casefile__body">
+        The pair's co-events are the diseases dupilumab treats &mdash; pruritus, atopic
+        dermatitis, eczema, nasal polyps &mdash; and 21.8% of its cases also report
+        PRODUCT USE IN UNAPPROVED INDICATION. Peer dermatology and respiratory biologics
+        show PRR below 1 for the same term, so this is confounding by indication rather
+        than class pharmacology.
+      </p>
+    </li>
+    {% endif %}
+
+    {% if 'ORGOVYX' in featured.drugs and 'FATIGUE' in featured.events %}
+    <li class="ds-casefile">
+      <p class="ds-casefile__index">Case file 04</p>
+      <h3 class="ds-casefile__title">
+        <a href="/drugs/ORGOVYX">ORGOVYX / FATIGUE</a>
+      </h3>
+      <p class="ds-casefile__verdict">
+        <span class="ds-verdict ds-verdict--consistent ds-verdict--plain">
+          <span class="ds-verdict__glyph" aria-hidden="true">&#9679;</span>
+          <span class="ds-verdict__label">Consistent across quarters</span>
+        </span>
+      </p>
+      <p class="ds-casefile__body">
+        Fatigue is on the Orgovyx label and on other drugs in its class, 95.7% of the pair's
+        cases name Orgovyx as the primary suspect, and the pair screened in 8 of 8 quarters
+        at a quarterly PRR of 6.5&ndash;8.5 since 2024q4. The pooled 7.58 still sits above the
+        class range, so part of the magnitude is compositional.
+      </p>
+    </li>
+    {% endif %}
+  </ol>
+</section>
+{% endif %}
+
+<section class="ds-section" aria-labelledby="how-to-read">
+  <h2 id="how-to-read">How to read this</h2>
+  <p class="ds-prose">
+    A screening result says a reaction is reported more often, proportionally, with one
+    drug than with all other drugs in the same reports. It does not measure how often the
+    reaction happens, and it cannot establish that the drug caused it. Reporting is
+    voluntary, duplicates occur, publicity changes what gets reported, and the disease
+    being treated often explains the report. PharmaSignal shows those checks beside the
+    number instead of hiding them behind it.
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ asset_url('js/ds-search.js') }}"></script>
+{% endblock %}
