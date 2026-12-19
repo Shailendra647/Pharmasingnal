@@ -1,0 +1,208 @@
+{% extends "ds_base.html" %}
+
+{% block title %}{{ profile.drug }} — reports and screened reactions{% endblock %}
+{% block meta_description %}FAERS reports naming {{ profile.drug }} as a suspect drug: quarterly reporting volume and the reactions that pass screening, with confidence intervals and quarterly history.{% endblock %}
+
+{% macro filter_qs(sort='a', order='desc', page=1) -%}
+  {%- set p = [[page, 1]|max, reactions.pages]|min -%}
+  sort={{ sort }}&amp;order={{ order }}&amp;min_cases={{ reactions.min_cases }}&amp;page={{ p }}{% if include_admin %}&amp;admin=1{% endif %}
+{%- endmacro %}
+
+{% macro sort_link(key, label) -%}
+  {%- set active = reactions.sort_by == key -%}
+  {%- set next_order = 'asc' if (not active or reactions.order == 'desc') else 'desc' -%}
+  <a href="?{{ filter_qs(sort=key, order=next_order) }}">{{ label }}</a>
+{%- endmacro %}
+
+{% block content %}
+<nav class="ds-crumbs" aria-label="Breadcrumb">
+  <a href="/">Home</a> <span aria-hidden="true">/</span>
+  <a href="/signals">Signals</a> <span aria-hidden="true">/</span>
+  <span aria-current="page">{{ profile.drug }}</span>
+</nav>
+
+<header class="ds-page-header">
+  <p class="ds-eyebrow">Substance profile &middot; normalized FAERS drug term</p>
+  <h1 class="ds-page-header__title">{{ profile.drug }}</h1>
+  <p class="ds-page-header__standfirst">
+    {{ profile.total_cases|number_format }} {{ plural(profile.total_cases, 'report') }}
+    {{ plural(profile.total_cases, 'names', 'name') }} this drug as a suspect;
+    {{ ps_cases|number_format }} {{ plural(ps_cases, 'names', 'name') }} it as the primary suspect.
+    {{ profile.screened_signals_count|number_format }} of its {{ plural(profile.screened_signals_count, 'reaction') }}
+    {{ plural(profile.screened_signals_count, 'passes', 'pass') }} screening
+    against the full background.
+  </p>
+  <div class="ds-meta">
+    <span class="ds-meta__item">{{ corpus.quarter_first }}–{{ corpus.quarter_last }}</span>
+    <span class="ds-meta__item">PRR ≥ 2 &middot; χ² ≥ 4 &middot; a ≥ 3</span>
+    <span class="ds-meta__item">{{ reactions.total|number_format }} shown by current filter</span>
+  </div>
+</header>
+
+<section class="ds-volume" aria-labelledby="volume-title">
+  <div>
+    <h2 id="volume-title">Reports per quarter</h2>
+    <p class="ds-note ds-note--narrow u-mt-2">
+      Volume matters more than totals: a single quarter's submission burst can carry a
+      pair's pooled PRR on its own. Drawn from the drug's current reports, not from the
+      signals table.
+    </p>
+  </div>
+  <div class="ds-chart ds-volume__chart" id="drug-volume"
+       data-points='{{ volume|tojson }}'
+       data-quarters='{{ corpus.quarters|tojson }}'></div>
+</section>
+
+<section class="ds-section" aria-labelledby="serious-outcomes-title">
+  <h2 id="serious-outcomes-title">Serious outcomes</h2>
+  <p class="ds-prose">
+    Among the reports naming {{ profile.drug }} as a suspect drug, the FAERS
+    outcomes recorded (death, life-threatening, hospitalisation). Counts are
+    distinct reports; a report may carry more than one.
+  </p>
+  <div class="ds-meta u-mt-2">
+    <span class="ds-meta__item">Death (DE): {{ profile.get('death_count', 0)|number_format }}</span>
+    <span class="ds-meta__item">Life-threatening (LT): {{ profile.get('life_threatening_count', 0)|number_format }}</span>
+    <span class="ds-meta__item">Hospitalisation (HO): {{ profile.get('hospitalisation_count', 0)|number_format }}</span>
+  </div>
+</section>
+
+<section class="ds-section" aria-labelledby="reactions-title">
+  <h2 id="reactions-title">Screened reactions</h2>
+  <p class="ds-prose">
+    Every row passed all three screening rules. The interval is the 95% confidence
+    interval for the PRR, drawn on a log axis with the same reference lines as
+    everywhere else; the quarterly column is the pair's case count per quarter.
+  </p>
+
+  <form class="ds-filters" method="get" action="{{ url_for('pages.drug_detail_page', drug=profile.drug) }}">
+    <div class="ds-field">
+      <label class="ds-field__label" for="f-sort">Sort by</label>
+      <select id="f-sort" name="sort">
+        <option value="a" {% if reactions.sort_by == 'a' %}selected{% endif %}>Cases</option>
+        <option value="prr" {% if reactions.sort_by == 'prr' %}selected{% endif %}>PRR</option>
+        <option value="chi_square" {% if reactions.sort_by == 'chi_square' %}selected{% endif %}>χ²</option>
+        <option value="event" {% if reactions.sort_by == 'event' %}selected{% endif %}>Reaction name</option>
+      </select>
+    </div>
+    <div class="ds-field">
+      <label class="ds-field__label" for="f-order">Order</label>
+      <select id="f-order" name="order">
+        <option value="desc" {% if reactions.order == 'desc' %}selected{% endif %}>Descending</option>
+        <option value="asc" {% if reactions.order == 'asc' %}selected{% endif %}>Ascending</option>
+      </select>
+    </div>
+    <div class="ds-field">
+      <label class="ds-field__label" for="f-min">Minimum cases</label>
+      <input id="f-min" name="min_cases" type="number" min="1" step="1"
+             value="{{ reactions.min_cases }}" inputmode="numeric">
+    </div>
+    <div class="ds-field ds-field--check">
+      <input id="f-admin" name="admin" type="checkbox" value="1" {% if include_admin %}checked{% endif %}>
+      <label for="f-admin">
+        Include administration and utilization terms (off label use, drug ineffective,
+        product use in unapproved indication…). They are not adverse events; a label lists
+        no side effect for them, so they are hidden by default.
+      </label>
+    </div>
+    <div class="ds-filters__actions">
+      <button class="ds-btn" type="submit">Apply</button>
+      <a class="ds-meta" href="{{ url_for('pages.drug_detail_page', drug=profile.drug) }}">Reset</a>
+    </div>
+  </form>
+
+  <p class="ds-meta u-mt-3">
+    Showing
+    {% if reactions.total %}
+      {{ ((reactions.page - 1) * reactions.page_size + 1)|number_format }}–{{ ([reactions.page * reactions.page_size, reactions.total]|min)|number_format }}
+      of {{ reactions.total|number_format }}
+    {% else %}
+      0 of 0
+    {% endif %}
+    &middot; page {{ reactions.page }} of {{ reactions.pages }}
+    &middot; hidden utilization terms: {{ 'shown' if include_admin else 'excluded' }}
+  </p>
+
+  {% if reactions.rows %}
+  <div class="ds-table-wrap">
+    <table class="ds-table ds-table--compact" id="reactions-table">
+      <caption>
+        Screened reactions for {{ profile.drug }}, sorted by
+        {% if reactions.sort_by == 'a' %}cases{% elif reactions.sort_by == 'prr' %}PRR{% elif reactions.sort_by == 'chi_square' %}χ²{% else %}reaction name{% endif %}
+        ({{ 'ascending' if reactions.order == 'asc' else 'descending' }})
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Reaction</th>
+          <th scope="col" class="num"
+              {% if reactions.sort_by == 'a' %}aria-sort="{{ 'ascending' if reactions.order == 'asc' else 'descending' }}"{% endif %}>
+            {{ sort_link('a', 'Cases (a)') }}
+          </th>
+          <th scope="col"
+              {% if reactions.sort_by == 'prr' %}aria-sort="{{ 'ascending' if reactions.order == 'asc' else 'descending' }}"{% endif %}>
+            {{ sort_link('prr', 'PRR (95% CI)') }}
+          </th>
+          <th scope="col">
+            {{ sort_link('chi_square', 'Yates χ²') }}
+          </th>
+          <th scope="col">Cases per quarter</th>
+          <th scope="col" class="num">
+            {{ sort_link('event', 'Quarters at ≥3 cases') }}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in reactions.rows %}
+        <tr>
+          <td>
+            <a href="{{ event_url(row.event) }}">{{ row.event }}</a>
+          </td>
+          <td class="num">{{ row.a|number_format }}</td>
+          <td class="num">
+            {{ '%.2f'|format(row.prr) if row.prr is not none else '–' }}
+            <span class="ds-ci"
+                  data-estimate="{{ row.prr }}"
+                  data-lo="{{ row.prr_lower }}"
+                  data-hi="{{ row.prr_upper }}"
+                  data-summary="PRR {{ '%.2f'|format(row.prr) if row.prr is not none else 'n/a' }}, 95% confidence interval {{ '%.2f'|format(row.prr_lower) if row.prr_lower is not none else 'n/a' }} to {{ '%.2f'|format(row.prr_upper) if row.prr_upper is not none else 'n/a' }}"></span>
+          </td>
+          <td class="num">{{ row.chi_square|number2 }}</td>
+          <td>
+            <span class="ds-spark"
+                  data-values='{{ (row.quarterly | map(attribute="cases") | list) | tojson }}'
+                  data-summary="{{ row.event }}: {{ (row.quarterly | map(attribute='cases') | list) | join(', ') }} cases per quarter, {{ corpus.quarter_first }} to {{ corpus.quarter_last }}."></span>
+          </td>
+          <td class="num ds-table__quarters">{{ row.quarters_screening }}/{{ corpus.quarters|length }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <nav class="ds-pagination" aria-label="Pagination">
+    <span class="ds-meta">Page {{ reactions.page }} of {{ reactions.pages }}</span>
+    <span class="ds-pagination__links">
+      <a href="?{{ filter_qs(sort=reactions.sort_by, order=reactions.order, page=reactions.page - 1) }}"
+         {% if reactions.page <= 1 %}aria-disabled="true"{% endif %} rel="prev">← Previous</a>
+      <a href="?{{ filter_qs(sort=reactions.sort_by, order=reactions.order, page=reactions.pages) }}">Last</a>
+      <a href="?{{ filter_qs(sort=reactions.sort_by, order=reactions.order, page=reactions.page + 1) }}"
+         {% if reactions.page >= reactions.pages %}aria-disabled="true"{% endif %} rel="next">Next →</a>
+    </span>
+  </nav>
+  {% else %}
+  <div class="ds-state u-mt-5">
+    <p class="ds-state__kicker">No screened reactions</p>
+    <p class="ds-state__title">Nothing passes this filter</p>
+    <p class="ds-state__body">
+      No reaction for {{ profile.drug }} passes screening with at least
+      {{ reactions.min_cases }} cases in the current view. Lowering the case floor is the
+      next step; it changes which rows are listed, not any statistic.
+    </p>
+    {% if include_admin or reactions.min_cases > 3 %}
+    <a class="ds-btn ds-state__action"
+       href="{{ url_for('pages.drug_detail_page', drug=profile.drug) }}">Reset the filter</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

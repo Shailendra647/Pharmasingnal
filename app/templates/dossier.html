@@ -1,0 +1,233 @@
+{% extends "ds_base.html" %}
+{% set report = dossier.report %}
+{% set v = report.verification or {} %}
+{% set m = report.metrics or {} %}
+{% set e = report.evidence or {} %}
+{% set claims = v.claims or {} %}
+{% set cit = v.citations or {} %}
+{% set guard = v.causal_guard or {} %}
+{% set arith = v.arithmetic or {} %}
+{% set citations = report.citations or [] %}
+{% set f = dossier.figures or {} %}
+{% set verified = dossier.status == 'VERIFIED' %}
+{% set arithmetic_failed = ('passed' in arith) and (arith.passed == false) %}
+{% set numeric_failed = arithmetic_failed or ((claims.failed or 0) > 0) %}
+{% set retrieval_failed = (e.evidence_passed == false) and (e.label_corpus != 'absent') %}
+{% set citation_failed = (citations|length > 0) and (cit.passed == false) %}
+{% set guard_failed = (guard.passed == false) %}
+{% set chunk_count = e.retrieved_chunks_count or 0 %}
+{% set section_count = (e.sections_searched or [])|length %}
+{% set numeric_value = (claims.passed|string ~ '/' ~ claims.total|string ~ ' Verified') if 'total' in claims else ('Verified' if v.passed else 'Not verified') %}
+
+{% block title %}{{ dossier.drug }} / {{ dossier.event }} — verification dossier #{{ dossier.id }}{% endblock %}
+{% block meta_description %}Stored verification dossier #{{ dossier.id }} for {{ dossier.drug }} and {{ dossier.event }}: every gate, figure and label quote as it was checked.{% endblock %}
+
+{% block content %}
+<nav class="ds-crumbs" aria-label="Breadcrumb">
+  <a href="/signals">Signals</a> <span aria-hidden="true">/</span>
+  <a href="{{ drug_url(dossier.drug) }}">{{ dossier.drug }}</a> <span aria-hidden="true">/</span>
+  <span aria-current="page">dossier #{{ dossier.id }}</span>
+</nav>
+
+<header class="ds-page-header ds-dossier-doc__header">
+  <p class="ds-eyebrow">
+    Verification dossier #{{ dossier.id }}
+    &middot; {{ 'Primary-suspect analysis' if dossier.mode == 'primary_suspect' else 'All suspect drugs' }}
+    {% if dossier.signal_id %}&middot; signal #{{ dossier.signal_id }}{% endif %}
+  </p>
+  <h1 class="ds-page-header__title">
+    <a href="{{ drug_url(dossier.drug) }}">{{ dossier.drug }}</a>
+    <span aria-hidden="true">/</span>
+    <a href="{{ event_url(dossier.event) }}">{{ dossier.event }}</a>
+  </h1>
+  <p class="ds-page-header__standfirst">
+    This is the dossier the verification engine produced for this pair,
+    stored with the figures it was checked against. Nothing below is
+    recomputed when you open it: what you read is what was verified.
+  </p>
+  <div class="ds-meta">
+    <span class="ds-meta__item">
+      Saved <time class="ds-mono" datetime="{{ dossier.computed_at.isoformat(timespec='seconds') }}">{{ dossier.computed_at.isoformat(timespec='seconds') }}</time>
+    </span>
+    <span class="ds-meta__item">{{ 'Figures + FDA label' if dossier.investigation_type == 'comprehensive' else 'Figures only' }}</span>
+    <span class="ds-meta__item">{{ 'Still matches the live score row and label corpus' if dossier.still_matches else 'The live inputs have changed since this copy' }}</span>
+  </div>
+</header>
+
+<div class="ds-actions ds-no-print">
+  <button class="ds-btn ds-btn--primary" type="button" id="btn-print-dossier">Print / save as PDF</button>
+  <a href="{{ request.base_url }}">Permalink</a>
+  {% if dossier.signal_id %}<a href="/signals/{{ dossier.signal_id }}">Open the live pair</a>{% endif %}
+</div>
+
+{% if not dossier.still_matches %}
+<p class="ds-note ds-dossier-doc__stale">
+  The stored score row or label corpus has changed since this copy was
+  computed, so the live signal page may now read differently. This copy is kept
+  exactly as it was checked, and the figures below are the ones it was checked
+  against — not today's.
+</p>
+{% endif %}
+
+<section class="ds-verdict-panel ds-dossier-doc__banner ds-dossier-doc__banner--{{ 'consistent' if verified else 'review' }}" aria-labelledby="dossier-status">
+  <p class="ds-eyebrow" id="dossier-status">What the check concluded</p>
+  <div class="ds-verdict-panel__headline">
+    <span class="ds-verdict ds-verdict--{{ 'consistent' if verified else 'review' }}">
+      <span class="ds-verdict__glyph" aria-hidden="true">{{ '&#10003;'|safe if verified else '&#9650;'|safe }}</span>
+      <span class="ds-verdict__label">{{ 'Verified signal dossier' if verified else 'Flagged with warnings' }}</span>
+    </span>
+  </div>
+  <p class="ds-verdict-panel__sentence">
+    {{ 'All verification gates passed' if verified else 'At least one verification gate did not pass; the scorecard below names which' }}
+    for {{ dossier.drug }} / {{ dossier.event }},
+    {{ 'with' if dossier.investigation_type == 'comprehensive' else 'without' }} the FDA label evidence gates.
+  </p>
+</section>
+
+<section class="ds-section" aria-labelledby="gates-title">
+  <h2 id="gates-title">The four gates</h2>
+  <div class="ds-scorecard">
+    <div class="ds-scorecard__card{{ ' ds-scorecard__card--fail' if numeric_failed }}">
+      <span class="ds-scorecard__label">Numeric truth check</span>
+      <strong class="ds-scorecard__value">{{ 'Mismatch' if arithmetic_failed else numeric_value }}</strong>
+      <span class="ds-scorecard__sub">
+        PRR {{ '%.2f'|format(m.prr) if m.prr is not none else '—' }}
+        &middot; {{ m.case_count|number_format if m.case_count is not none else '—' }} cases
+      </span>
+      <span class="ds-scorecard__sub">{{ arith.reason if arithmetic_failed and arith.reason else 'cells recompute' }}</span>
+    </div>
+
+    <div class="ds-scorecard__card{{ ' ds-scorecard__card--fail' if retrieval_failed }}">
+      <span class="ds-scorecard__label">FDA label retrieval</span>
+      <strong class="ds-scorecard__value">
+        {{ chunk_count }} {{ plural(chunk_count, 'chunk') }}{% if section_count %}
+        &middot; {{ section_count }} {{ plural(section_count, 'section') }}{% endif %}
+      </strong>
+      <span class="ds-scorecard__sub">
+        {%- if e.label_corpus == 'absent' %}No FDA label ingested for this drug
+        {%- elif e.evidence_passed %}Label evidence matched
+        {%- else %}Term absent from the retrieved sections{% endif -%}
+      </span>
+    </div>
+
+    <div class="ds-scorecard__card{{ ' ds-scorecard__card--fail' if citation_failed }}">
+      <span class="ds-scorecard__label">Verbatim citation check</span>
+      <strong class="ds-scorecard__value">
+        {%- if citations|length == 0 %}No citations to check
+        {%- elif cit.passed %}100% verbatim match
+        {%- else %}Citation mismatch{% endif -%}
+      </strong>
+      <span class="ds-scorecard__sub">{{ citations|length }} direct label {{ plural(citations|length, 'quote') }}</span>
+    </div>
+
+    <div class="ds-scorecard__card{{ ' ds-scorecard__card--fail' if guard_failed }}">
+      <span class="ds-scorecard__label">Causal language guard</span>
+      <strong class="ds-scorecard__value">{{ 'Passed guardrail' if guard.passed else 'Review language' }}</strong>
+      <span class="ds-scorecard__sub">Strict voluntary-reporting bounds</span>
+    </div>
+  </div>
+</section>
+
+<section class="ds-section" aria-labelledby="summary-title">
+  <h2 id="summary-title">What the check found</h2>
+  <div class="ds-prose ds-dossier-doc__summary">{{ report.summary|report_markdown }}</div>
+</section>
+
+{% if citations %}
+<section class="ds-section" aria-labelledby="dossier-citations-title">
+  <h2 id="dossier-citations-title">Verified FDA DailyMed label citations</h2>
+  <div class="ds-citations-list">
+    {% for citation in citations %}
+    <div class="ds-citation-card">
+      <div class="ds-citation-card__header">
+        <span class="ds-citation-card__badge" title="{{ citation.chunk_id or '' }}">{{ (citation.section or ('Chunk #' ~ loop.index))|replace('_', ' ')|title }}</span>
+        <span class="ds-citation-card__status">&#10003; Verbatim verified</span>
+      </div>
+      <blockquote class="ds-citation-card__quote">{{ citation.quoted_span }}</blockquote>
+      {% if citation.source_url %}
+      <p class="ds-meta ds-citation-card__source">
+        <a href="{{ citation.source_url|label_page_url }}" target="_blank" rel="noopener">Open the FDA label section</a>
+      </p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="ds-section" aria-labelledby="figures-title">
+  <h2 id="figures-title">The figures this copy was checked against</h2>
+  <div class="ds-table-wrap">
+    <table class="ds-two-by-two">
+      <caption class="ds-visually-hidden">2×2 contingency table recorded with dossier #{{ dossier.id }}</caption>
+      <thead>
+        <tr>
+          <th scope="col"></th>
+          <th scope="col">{{ dossier.event }}: yes</th>
+          <th scope="col">{{ dossier.event }}: no</th>
+          <th scope="col">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">{{ dossier.drug }}</th>
+          <td>{{ f.a|number_format if f.a is not none else '—' }} <span class="ds-visually-hidden">(a)</span></td>
+          <td>{{ f.b|number_format if f.b is not none else '—' }} <span class="ds-visually-hidden">(b)</span></td>
+          <td>{{ (f.a + f.b)|number_format if f.a is not none and f.b is not none else '—' }}</td>
+        </tr>
+        <tr>
+          <th scope="row">All other drugs</th>
+          <td>{{ f.c|number_format if f.c is not none else '—' }} <span class="ds-visually-hidden">(c)</span></td>
+          <td>{{ f.d|number_format if f.d is not none else '—' }} <span class="ds-visually-hidden">(d)</span></td>
+          <td>{{ (f.c + f.d)|number_format if f.c is not none and f.d is not none else '—' }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="ds-meta">
+    PRR {{ '%.2f'|format(f.prr) if f.prr is not none else '—' }}
+    ({{ '%.2f'|format(f.prr_lower) if f.prr_lower is not none else '—' }}–{{ '%.2f'|format(f.prr_upper) if f.prr_upper is not none else '—' }})
+    &middot; ROR {{ '%.2f'|format(f.ror) if f.ror is not none else '—' }}
+    ({{ '%.2f'|format(f.ror_lower) if f.ror_lower is not none else '—' }}–{{ '%.2f'|format(f.ror_upper) if f.ror_upper is not none else '—' }})
+    &middot; Yates χ² {{ f.chi_square|number2 if f.chi_square is not none else '—' }}
+    &middot; background N = {{ f.background_n|number_format if f.background_n is not none else '—' }}
+  </p>
+  <p class="ds-meta">
+    Screening: PRR {{ 'passes' if f.prr_screen else 'fails' }},
+    ROR {{ 'passes' if f.ror_screen else 'fails' }}{% if f.a is not none %},
+    case floor {{ 'met' if f.a >= 3 else 'not met' }}{% endif %}.
+  </p>
+</section>
+
+<section class="ds-section" aria-labelledby="provenance-title">
+  <h2 id="provenance-title">Provenance</h2>
+  <p class="ds-prose">
+    The identifiers below are what makes this copy self-describing: the corpus
+    revision and figures fingerprint are the two inputs it was computed from,
+    and the report hash covers the stored wording. Quote them when you cite
+    this dossier.
+  </p>
+  <dl class="ds-provenance">
+    <dt>Dossier</dt><dd class="ds-mono">#{{ dossier.id }}</dd>
+    <dt>Checked at</dt><dd class="ds-mono">{{ dossier.computed_at.isoformat(timespec='seconds') }}</dd>
+    <dt>Status</dt><dd class="ds-mono">{{ dossier.status }}</dd>
+    <dt>Mode</dt><dd class="ds-mono">{{ dossier.mode }}</dd>
+    <dt>Dossier type</dt><dd class="ds-mono">{{ dossier.investigation_type }}</dd>
+    <dt>Signal row</dt><dd class="ds-mono">{{ dossier.signal_id if dossier.signal_id else 'not recorded' }}</dd>
+    <dt>Corpus revision</dt><dd class="ds-mono ds-provenance__hash">{{ dossier.corpus_revision }}</dd>
+    <dt>Figures fingerprint</dt><dd class="ds-mono ds-provenance__hash">{{ dossier.figures_fingerprint }}</dd>
+    <dt>Report hash</dt><dd class="ds-mono ds-provenance__hash">{{ dossier.report_sha256 }}</dd>
+    <dt>Permalink</dt><dd class="ds-mono ds-provenance__hash">{{ request.base_url }}</dd>
+  </dl>
+</section>
+
+<section class="ds-section" aria-labelledby="dossier-cite-title">
+  <h2 id="dossier-cite-title">Cite this page</h2>
+  {% include "_cite_block.html" %}
+</section>
+
+{% if report.scientific_disclaimer %}
+<p class="ds-note">{{ report.scientific_disclaimer }}</p>
+{% endif %}
+{% endblock %}
