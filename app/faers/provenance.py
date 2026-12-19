@@ -2,7 +2,7 @@
 
 Two identifiers make a published figure traceable to its inputs:
 
-    archive SHA-256   the FAERS ASCII archive a quarter's quarter's rows were parsed from
+    archive SHA-256   the FAERS ASCII archive a quarter's rows were parsed from
     code revision     the commit the parser/loader ran at
 
 Neither can be recovered after the fact, so both are captured at ingest time
@@ -71,7 +71,7 @@ def code_revision(root: Path | str | None = None) -> str | None:
     repo = str(root or _REPO_ROOT)
     try:
         head = subprocess.run(
-            ["git", "-C", repo, "git", "rev-parse", "HEAD"],
+            ["git", "-C", repo, "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=5,
         )
         if head.returncode != 0 or not head.stdout.strip():
