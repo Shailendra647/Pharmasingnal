@@ -1,0 +1,220 @@
+/* ==========================================================================
+   PharmaSignal — design tokens (Phase 2)
+   --------------------------------------------------------------------------
+   Contracts:
+   * Every value here is a CSS custom property. No component hard-codes a
+     colour, a size step or a radius; components read these names only.
+   * Light "paper" is the default; dark is a separately chosen palette under
+     prefers-color-scheme, not an inverted light theme. `[data-theme="dark"]`
+     and `[data-theme="light"]` override the media query for the styleguide
+     and for testing.
+   * The only interactive colour is ink blue. Violet/indigo/cyan are absent
+     on purpose (they were the signal of the old dashboard skin).
+   * Verdict colour is semantic only and is never the only signal: every
+     verdict carries a text label and a glyph (see components.css).
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* --- Paper & ink: warm neutrals, never pure #fff / #000 --------------- */
+  --paper: oklch(97.5% 0.01 85);
+  --paper-2: oklch(95% 0.012 85);
+  --paper-3: oklch(91.5% 0.013 85);
+  --ink: oklch(24% 0.02 255);
+  --ink-2: oklch(42% 0.02 255);
+  --ink-3: oklch(48% 0.018 255);
+  --rule: oklch(85% 0.012 85);
+  --rule-2: oklch(70% 0.014 85);
+
+  /* --- One interactive colour (ink blue) ------------------------------- */
+  --link: oklch(45% 0.09 250);
+  --link-hover: oklch(36% 0.1 250);
+  --link-underline: oklch(45% 0.09 250 / 0.35);
+  --focus: oklch(48% 0.13 250);
+
+  /* --- Verdict semantics: the brief's hues ----------------------------- */
+  --v-consistent: oklch(45% 0.08 165);
+  --v-review: oklch(68% 0.14 75);
+  --v-artifact: oklch(52% 0.17 30);
+  --v-neutral: oklch(52% 0.01 255);
+
+  /* Text-safe variants of the same hues. The brief's amber at L=68% on
+     paper reads at ~2.3:1; a label must reach 4.5:1, so the badge text uses
+     the same hue at a darker lightness. Hue is preserved, lightness is not. */
+  --v-consistent-ink: oklch(40% 0.08 165);
+  --v-review-ink: oklch(46% 0.11 70);
+  --v-artifact-ink: oklch(46% 0.16 30);
+  --v-neutral-ink: oklch(46% 0.01 255);
+
+  /* Flat tints for state fills; saturation kept low so a page never glows. */
+  --v-consistent-bg: oklch(94% 0.03 165);
+  --v-review-bg: oklch(95% 0.05 80);
+  --v-artifact-bg: oklch(94% 0.04 30);
+  --v-neutral-bg: oklch(93% 0.006 255);
+
+  /* --- Type ------------------------------------------------------------ */
+  --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Public Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --fs-display: clamp(2.75rem, 2.1rem + 2.4vw, 3.5rem); /* 44 -> 56 */
+  --fs-h1: clamp(2rem, 1.7rem + 1.2vw, 2.25rem);        /* 32 -> 36 */
+  --fs-h2: 1.5rem;                                      /* 24 */
+  --fs-h3: 1.1875rem;                                   /* 19 */
+  --fs-body: 1.0625rem;                                 /* 17 */
+  --fs-small: 0.9375rem;                                /* 15 */
+  --fs-meta: 0.8125rem;                                 /* 13 */
+
+  --lh-display: 1.04;
+  --lh-h1: 1.1;
+  --lh-h2: 1.25;
+  --lh-h3: 1.35;
+  --lh-body: 1.55;
+
+  --tracking-caps: 0.08em; /* letterspacing for the small-caps eyebrow */
+  --weight-body: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+
+  /* --- Measure & layout ------------------------------------------------ */
+  --measure: 64ch;      /* body copy never runs past 68ch */
+  --measure-narrow: 46ch;
+  --shell: 78rem;
+  --gutter: clamp(1.25rem, 4vw, 3rem);
+
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --s-8: 4rem;
+  --s-9: 6rem;
+  --s-10: 8rem;
+
+  /* --- Shape & motion -------------------------------------------------- */
+  --r-1: 2px;
+  --r-2: 4px; /* nothing rounder than this exists */
+  --rule-w: 1px;
+  --dur: 220ms;
+  --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+
+  /* Chart tokens (SVG reads these through CSS classes, never inline hex) */
+  --chart-line: oklch(38% 0.09 250);
+  --chart-line-2: oklch(52% 0.012 255);
+  --chart-fill: oklch(60% 0.06 250 / 0.18);
+  --chart-grid: oklch(88% 0.008 85);
+  --chart-ref: oklch(52% 0.17 30);
+  --chart-axis-text: oklch(42% 0.02 255);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Dark is its own palette: a cool ink-blue ground, warm off-white text,
+       and rules that read as hairlines on dark rather than as shadows. */
+    --paper: oklch(21% 0.014 255);
+    --paper-2: oklch(25% 0.015 255);
+    --paper-3: oklch(29% 0.016 255);
+    --ink: oklch(93% 0.01 85);
+    --ink-2: oklch(80% 0.012 85);
+    --ink-3: oklch(73% 0.012 85);
+    --rule: oklch(34% 0.016 255);
+    --rule-2: oklch(45% 0.016 255);
+
+    --link: oklch(80% 0.08 250);
+    --link-hover: oklch(88% 0.07 250);
+    --link-underline: oklch(80% 0.08 250 / 0.4);
+    --focus: oklch(78% 0.1 250);
+
+    --v-consistent: oklch(72% 0.09 165);
+    --v-review: oklch(82% 0.12 80);
+    --v-artifact: oklch(74% 0.13 32);
+    --v-neutral: oklch(72% 0.01 255);
+
+    --v-consistent-ink: oklch(78% 0.09 165);
+    --v-review-ink: oklch(84% 0.12 80);
+    --v-artifact-ink: oklch(78% 0.12 32);
+    --v-neutral-ink: oklch(76% 0.01 255);
+
+    --v-consistent-bg: oklch(30% 0.04 165);
+    --v-review-bg: oklch(32% 0.05 80);
+    --v-artifact-bg: oklch(30% 0.05 32);
+    --v-neutral-bg: oklch(28% 0.01 255);
+
+    --chart-line: oklch(78% 0.08 250);
+    --chart-line-2: oklch(66% 0.012 85);
+    --chart-fill: oklch(78% 0.08 250 / 0.2);
+    --chart-grid: oklch(31% 0.014 255);
+    --chart-ref: oklch(74% 0.13 32);
+    --chart-axis-text: oklch(76% 0.012 85);
+  }
+}
+
+/* Explicit overrides, used by the styleguide's theme switch and by tests. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --paper: oklch(97.5% 0.01 85);
+  --paper-2: oklch(95% 0.012 85);
+  --paper-3: oklch(91.5% 0.013 85);
+  --ink: oklch(24% 0.02 255);
+  --ink-2: oklch(42% 0.02 255);
+  --ink-3: oklch(48% 0.018 255);
+  --rule: oklch(85% 0.012 85);
+  --rule-2: oklch(70% 0.014 85);
+  --link: oklch(45% 0.09 250);
+  --link-hover: oklch(36% 0.1 250);
+  --focus: oklch(48% 0.13 250);
+  --v-consistent: oklch(45% 0.08 165);
+  --v-review: oklch(68% 0.14 75);
+  --v-artifact: oklch(52% 0.17 30);
+  --v-neutral: oklch(52% 0.01 255);
+  --v-consistent-ink: oklch(40% 0.08 165);
+  --v-review-ink: oklch(46% 0.11 70);
+  --v-artifact-ink: oklch(46% 0.16 30);
+  --v-neutral-ink: oklch(46% 0.01 255);
+  --v-consistent-bg: oklch(94% 0.03 165);
+  --v-review-bg: oklch(95% 0.05 80);
+  --v-artifact-bg: oklch(94% 0.04 30);
+  --v-neutral-bg: oklch(93% 0.006 255);
+  --chart-line: oklch(38% 0.09 250);
+  --chart-line-2: oklch(52% 0.012 255);
+  --chart-fill: oklch(60% 0.06 250 / 0.18);
+  --chart-grid: oklch(88% 0.008 85);
+  --chart-ref: oklch(52% 0.17 30);
+  --chart-axis-text: oklch(42% 0.02 255);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: oklch(21% 0.014 255);
+  --paper-2: oklch(25% 0.015 255);
+  --paper-3: oklch(29% 0.016 255);
+  --ink: oklch(93% 0.01 85);
+  --ink-2: oklch(80% 0.012 85);
+  --ink-3: oklch(73% 0.012 85);
+  --rule: oklch(34% 0.016 255);
+  --rule-2: oklch(45% 0.016 255);
+  --link: oklch(80% 0.08 250);
+  --link-hover: oklch(88% 0.07 250);
+  --focus: oklch(78% 0.1 250);
+  --v-consistent: oklch(72% 0.09 165);
+  --v-review: oklch(82% 0.12 80);
+  --v-artifact: oklch(74% 0.13 32);
+  --v-neutral: oklch(72% 0.01 255);
+  --v-consistent-ink: oklch(78% 0.09 165);
+  --v-review-ink: oklch(84% 0.12 80);
+  --v-artifact-ink: oklch(78% 0.12 32);
+  --v-neutral-ink: oklch(76% 0.01 255);
+  --v-consistent-bg: oklch(30% 0.04 165);
+  --v-review-bg: oklch(32% 0.05 80);
+  --v-artifact-bg: oklch(30% 0.05 32);
+  --v-neutral-bg: oklch(28% 0.01 255);
+  --chart-line: oklch(78% 0.08 250);
+  --chart-line-2: oklch(66% 0.012 85);
+  --chart-fill: oklch(78% 0.08 250 / 0.2);
+  --chart-grid: oklch(31% 0.014 255);
+  --chart-ref: oklch(74% 0.13 32);
+  --chart-axis-text: oklch(76% 0.012 85);
+}

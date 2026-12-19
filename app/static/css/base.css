@@ -1,13 +1,300 @@
-/* Base styles */
-:root {
-  --color-primary: #2563eb;
-  --color-text: #1f2937;
-  --color-bg: #ffffff;
-  --font-sans: 'Public Sans', sans-serif;
-  --font-serif: 'Newsreader', serif;
+/* ==========================================================================
+   PharmaSignal — base styles (Phase 2)
+   --------------------------------------------------------------------------
+   Self-hosted type, the document defaults, and the two layout primitives the
+   rest of the system is built from. Nothing here is component-specific.
+
+   Loading note: in Phase 2 this file (with tokens.css and components.css) is
+   loaded only by the /styleguide page, so the existing pages keep their old
+   stylesheet untouched until they are rebuilt in Phase 3.
+   ========================================================================== */
+
+/* --- Type: self-hosted, latin subset, no CDN --------------------------- */
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/static/fonts/newsreader-latin-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/static/fonts/newsreader-latin-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Public Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/fonts/publicsans-latin-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: var(--font-sans); color: var(--color-text); background: var(--color-bg); line-height: 1.6; }
-a { color: var(--color-primary); text-decoration: none; }
-a:hover { text-decoration: underline; }
+/* --- Document --------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  font-weight: var(--weight-body);
+  line-height: var(--lh-body);
+  font-kerning: normal;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: oklch(60% 0.06 250 / 0.25);
+}
+
+/* --- Headings: serif with character, optical sizing on ----------------- */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-weight: 500;
+  color: var(--ink);
+  margin: 0 0 var(--s-3);
+  text-wrap: balance;
+  letter-spacing: -0.005em;
+}
+
+h1 {
+  font-size: var(--fs-h1);
+  line-height: var(--lh-h1);
+  letter-spacing: -0.015em;
+}
+
+h2 {
+  font-size: var(--fs-h2);
+  line-height: var(--lh-h2);
+  margin-top: var(--s-6);
+}
+
+h3 {
+  font-size: var(--fs-h3);
+  line-height: var(--lh-h3);
+  margin-top: var(--s-5);
+  font-weight: 600;
+}
+
+h4 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-small);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin-top: var(--s-5);
+}
+
+p {
+  margin: 0 0 var(--s-4);
+  max-width: var(--measure);
+  text-wrap: pretty;
+}
+
+/* --- Links: ink underline, not colour alone --------------------------- */
+a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 0.18em;
+}
+
+a:hover {
+  color: var(--link-hover);
+  text-decoration-color: currentColor;
+}
+
+strong,
+b {
+  font-weight: var(--weight-bold);
+}
+
+small {
+  font-size: var(--fs-small);
+}
+
+hr {
+  border: 0;
+  border-top: var(--rule-w) solid var(--rule);
+  margin: var(--s-6) 0;
+}
+
+ul,
+ol {
+  margin: 0 0 var(--s-4);
+  padding-left: 1.25em;
+  max-width: var(--measure);
+}
+
+li {
+  margin-bottom: var(--s-1);
+}
+
+blockquote {
+  margin: var(--s-5) 0;
+  padding-left: var(--s-4);
+  border-left: 2px solid var(--rule-2);
+  color: var(--ink-2);
+  font-family: var(--font-serif);
+  font-size: 1.125rem;
+}
+
+figure {
+  margin: var(--s-5) 0;
+}
+
+figcaption {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: var(--measure);
+}
+
+code,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--paper-2);
+  padding: 0.1em 0.35em;
+  border-radius: var(--r-1);
+}
+
+pre {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  background: var(--paper-2);
+  border: var(--rule-w) solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-4);
+  overflow-x: auto;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+/* Numbers in prose and tables line up in columns. */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* --- Focus: always visible, never removed ----------------------------- */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+
+/* --- Skip link: first tab stop on every page -------------------------- */
+.ds-skip {
+  position: absolute;
+  left: var(--s-4);
+  top: -3rem;
+  z-index: 50;
+  padding: var(--s-2) var(--s-3);
+  background: var(--paper);
+  border: var(--rule-w) solid var(--rule-2);
+  border-radius: var(--r-2);
+  font-size: var(--fs-small);
+  transition: top var(--dur) var(--ease);
+}
+
+.ds-skip:focus {
+  top: var(--s-4);
+}
+
+/* --- Layout primitives ------------------------------------------------ */
+.ds-shell {
+  /* body is a column flex container: without this, min-width:auto lets the
+     widest descendant (e.g. a nowrap table) push the shell past the viewport
+     instead of letting the table's own scroll container do the scrolling. */
+  min-width: 0;
+  width: 100%;
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.ds-prose {
+  max-width: var(--measure);
+}
+
+/* Asymmetric two-column: text beside evidence. Collapses below 60rem. */
+.ds-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 30ch) minmax(0, 1fr);
+  gap: var(--s-6) var(--s-7);
+  align-items: start;
+}
+
+@media (max-width: 60rem) {
+  .ds-two-col {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-5);
+  }
+}
+
+.ds-stack > * + * {
+  margin-top: var(--s-4);
+}
+
+/* --- Motion: one purposeful moment, opt-out respected ----------------- */
+.ds-reveal {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ds-reveal {
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+  }
+
+  .ds-reveal.is-in {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
