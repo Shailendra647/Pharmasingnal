@@ -15,6 +15,17 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 
+# Local preview scaffolding and generated images (never commit)
+.preview/
+.pgdata/
+artifacts/
+screenshots/
+
+# Chat attachments and coverage output (local only)
+.cloud-attachments/
+.coverage
+htmlcov/
+
 # OS / editor
 .DS_Store
 .idea/
@@ -22,3 +33,9 @@ __pycache__/
 
 # Third-party reference datasets (licensed; re-download via scripts/validate_concordance.py)
 data/reference/
+
+# Local tooling
+.tools/
+.work-portfolio/
+deliverables/
+video/

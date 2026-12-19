@@ -1,77 +1,38 @@
-"""Repository layer for operational reads (spec §46: routes → services → repos)."""
-from __future__ import annotations
+"""System repository for health checks and metadata."""
 
-import psycopg2
+import logging
 
-
-def connect(database_url: str):
-    return psycopg2.connect(database_url, connect_timeout=5)
+logger = logging.getLogger(__name__)
 
 
-def check_database(database_url: str) -> tuple[bool, str | None]:
-    """Cheap connectivity probe. Returns (ok, error_message)."""
-    try:
-        conn = connect(database_url)
+class SystemRepository:
+    """Data access for system-level queries."""
+
+    def __init__(self, pool):
+        self.pool = pool
+
+    def health_check(self) -> bool:
+        """Check database connectivity."""
         try:
+            with self.pool.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+                    return cur.fetchone()[0] == 1
+        except Exception:
+            return False
+
+    def get_stats(self) -> dict:
+        """Get system statistics."""
+        with self.pool.get_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-                cur.fetchone()
-        finally:
-            conn.close()
-        return True, None
-    except Exception as exc:  # surfaced in payload, never a stack trace
-        return False, f"{type(exc).__name__}: {exc}"[:300]
-
-
-def latest_quality_report(database_url: str) -> dict | None:
-    """Most recent data-quality report (spec §7, §38) or None if never run."""
-    conn = connect(database_url)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT report_id, run_id, generated_at, quarters, report
-                FROM data_quality_reports
-                ORDER BY report_id DESC
-                LIMIT 1
-            """)
-            row = cur.fetchone()
-            if not row:
-                return None
-            report_id, run_id, generated_at, quarters, report = row
-            return {
-                "report_id": report_id,
-                "run_id": run_id,
-                "generated_at": generated_at.isoformat(),
-                "quarters": list(quarters),
-                "report": report,
-            }
-    finally:
-        conn.close()
-
-
-def last_ingest_run(database_url: str) -> dict | None:
-    """Latest pipeline run for monitoring (spec §39) or None."""
-    conn = connect(database_url)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT run_id, status, started_at, finished_at,
-                       duration_seconds, quarters
-                FROM ingest_runs
-                ORDER BY run_id DESC
-                LIMIT 1
-            """)
-            row = cur.fetchone()
-            if not row:
-                return None
-            run_id, status, started, finished, duration, quarters = row
-            return {
-                "run_id": run_id,
-                "status": status,
-                "started_at": started.isoformat(),
-                "finished_at": finished.isoformat() if finished else None,
-                "duration_seconds": duration,
-                "quarters": list(quarters),
-            }
-    finally:
-        conn.close()
+                cur.execute("SELECT COUNT(*) FROM cases")
+                case_count = cur.fetchone()[0]
+                cur.execute("SELECT COUNT(*) FROM drugs")
+                drug_count = cur.fetchone()[0]
+                cur.execute("SELECT COUNT(*) FROM signals")
+                signal_count = cur.fetchone()[0]
+                return {
+                    "cases": case_count,
+                    "drugs": drug_count,
+                    "signals": signal_count,
+                }
