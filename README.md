@@ -1,166 +1,118 @@
 # PharmaSignal
 
-> Pharmacovigilance signal detection platform over FDA FAERS data.
+**Detect signals. Retrieve evidence. Verify claims.**
 
-![Python](https://img.shields.io/badge/python-3.12-blue)
-![PostgreSQL](https://img.shields.io/badge/postgresql-16-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
+PharmaSignal is an evidence-verified adverse-event signal intelligence prototype built on public FAERS data and FDA documentation. It processes multi-quarter FAERS data, computes full-background disproportionality statistics (PRR/ROR), analyzes quarterly trends, retrieves FDA label evidence via section-aware RAG, and runs a tool-using agentic investigation workflow whose claims are **independently verified** before display.
 
-## Live Demo
+> **Status:** Phases 1–4 implemented — data foundation, statistical engine, evidence pages (drug, reaction, signal, changes), and the verified investigation workflow (dossiers, label RAG, claim checks). See `docs/plans/` for the full plan.
+>
+> **Live demo:** (placeholder) `https://<railway-domain>` — public URL to be added after deploy. The hosted demo runs on the 2025Q4 quarter only; the results above describe the full 8-quarter run.
 
-> **Live demo:** `https://<render-domain>` *(update after deploy)*
+## Scientific position
 
-## Overview
+Decision-support prototype based on public spontaneous-reporting data. **Not** a clinical decision-support, diagnostic, treatment-recommendation, causality-assessment, or medical-advice system. FAERS disproportionality results are **screening hypotheses, not proof of causation**. Signal ≠ causation, ≠ incidence, ≠ risk probability.
 
-PharmaSignal ingests FDA Adverse Event Reporting System (FAERS) quarterly data,
-detects statistical safety signals using disproportionality analysis (PRR, ROR,
-IC, EBGM), and presents investigation dossiers with evidence-linked citations
-for pharmacovigilance review.
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | Python 3.12, Flask, Gunicorn |
-| Database | PostgreSQL 16 (psycopg2, connection pooling) |
-| Frontend | Jinja2 templates, vanilla JS, CSS design system |
-| Data pipeline | FAERS quarterly ingestion, dedup, signal computation |
-| Deployment | Docker, Render (Blueprint) |
-| Testing | pytest (unit + integration) |
-
-## Screenshots
-
-| Page | Screenshot |
-|---|---|
-| Home | ![Home](docs/screenshots/home.png) |
-| Signals | ![Signals](docs/screenshots/signals.png) |
-| Drug Profile | ![Drug Profile](docs/screenshots/drug-profile.png) |
-| Investigation Dossier | ![Dossier](docs/screenshots/investigation-dossier.png) |
-| Data Quality | ![Data Quality](docs/screenshots/data-quality.png) |
-
-## Architecture
+## Architecture (target)
 
 ```
-FAERS Quarterly Data (ZIP)
-        │
-        ▼
-┌─────────────────┐
-│  Ingestion      │  download → extract → transform → dedup
-│  (scripts/)     │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  PostgreSQL 16  │  cases, drugs, reactions, outcomes, labels
-│  (13 migrations)│
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Signal Engine  │  PRR, ROR, IC, EBGM + trend/change detection
-│  (app/statistics)│
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Flask Web App  │  Dashboard, signals, drug profiles, dossiers
-│  (app/)         │
-└─────────────────┘
+Web UI → Flask API → Signal Service / RAG Service / LangGraph Agent
+                        ↓                ↓              ↓
+              PostgreSQL (FAERS, signals) pgvector   Tools (SQL/Signal/Trend/RAG)
+                        ↑                             ↓
+              FAERS pipeline                  Verification engine
+                                        (numeric / citation / causal-language)
 ```
 
-## Setup
+## Tech stack
 
-### Prerequisites
+- **Language:** Python 3.12
+- **Web framework:** Flask 3.1 (WSGI app, `wsgi:application`)
+- **Production server:** Gunicorn 23 (gthread workers)
+- **Database:** PostgreSQL 16 (psycopg2-binary 2.9)
+- **Data processing:** pandas 2.2, requests, python-dotenv
+- **Testing:** pytest 8.3
+- **Container:** Docker (python:3.12-slim, no build toolchain)
+- **Hosting target:** Railway (Dockerfile builder + managed Postgres)
 
-- Python 3.12+
-- PostgreSQL 16+
+## Repository layout
 
-### Local Development
+See spec §55 — `app/` (layered backend), `frontend/`, `data/` (raw/processed/samples, raw never committed), `scripts/`, `tests/`, `migrations/`, `docs/`.
+
+## Status: Phases 1–4 — data foundation, statistical engine, evidence pages, verified investigation (implemented)
+
+Reproducible FAERS ingestion pipeline: **download → parse → validate → dedup/version handling → normalize → PostgreSQL → data-quality report**.
+
+### Setup
 
 ```bash
-# Clone
- git clone https://github.com/Shailendra647/Pharmasingnal.git
- cd Pharmasingnal
-
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Configure database
-cp .env.example .env
-# Edit .env with your DATABASE_URL
-
-# Run migrations
-python scripts/migrate.py
-
-# Start the app
-python -m flask run --port 3000
-# or
- gunicorn -c gunicorn.conf.py wsgi:app
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env            # adjust DATABASE_URL if needed
+.venv/bin/python scripts/create_databases.py
+.venv/bin/python scripts/migrate.py          # dev DB
+.venv/bin/python scripts/migrate.py --test   # test DB
 ```
 
-### Load FAERS Corpus (2025Q4)
+Activating `.venv` is optional: a bare `pytest`, `python scripts/<tool>.py` or `./scripts/<tool>.py` run on any interpreter (Anaconda base, Homebrew, system `python3`) detects — via `app/bootstrap.py` — that a pinned dependency such as `psycopg2` is missing and silently re-runs the same command under `.venv/`, keeping the exit code. In a complete interpreter (CI, Docker, an activated virtualenv) the bootstrap does nothing at all.
+
+To see which interpreter a command would actually run under, and whether that fallback is armed, ask the bootstrap itself:
 
 ```bash
-python scripts/download_faers.py --quarter 2025Q4
-python scripts/run_ingestion.py --quarter 2025Q4
+python -m app.bootstrap --check
+```
+
+It prints the repository root, the running interpreter, the pinned-dependency status, the `.venv/` target, the interpreter the bootstrap would *select*, and a machine-readable `venv_fallback_armed: true|false` line naming the condition behind it. Exit codes: **0** = configuration valid and an interpreter resolvable (complete here, or armed to re-run under `.venv/`), **1** = invalid or unresolvable (no `.venv/`, a broken `.venv/`, or an invocation that cannot be replayed), **2** = bad usage — so it doubles as a pre-flight probe in a CI job or runbook step before the real command is attempted — both project workflows open with it, so a misconfigured runner fails in seconds rather than minutes into the real work. It is strictly read-only: it never creates or repairs `.venv/`, never invokes pip, and never opens the database or the network.
+
+One caveat the self-test makes explicit: replaying a command line normally reads `sys.orig_argv`, which only exists on Python 3.10+. Interpreters older than that — notably macOS's `/usr/bin/python3` shim, which is 3.9 — have no real command line, so the bootstrap reconstructs one from what such an interpreter does keep (`sys.argv`, `__main__.__spec__`, and runpy's frame in the instant before the spec exists) and replays exactly as usual. The reconstruction cannot recover interpreter flags (`-i`, `-O`, `-X`), and an invocation that leaves no trace at all — a REPL, `python -c`, `python -` — still refuses with a message naming the interpreter's age and tells you to activate `.venv` instead.
+
+### Doctor
+
+The self-test answers one question — which interpreter would this command run under? The doctor answers the rest of the local setup in one pass:
+
+```bash
+python scripts/doctor.py            # offline; add --network to also ping DailyMed
+```
+
+It prints one `PASS` / `WARN` / `FAIL` line per check: the interpreter and bootstrap state in force, every `requirements.txt` pin importable *at the pinned version* (version drift included), `.venv/`'s own interpreter and whether it is the one the bootstrap would select, the database's reachability and current migration head, the schema tables the application expects, whether `FAERS_DATA_PATH` and `REFERENCE_DATA_PATH` resolve, the investigation gate's state, and the DailyMed reachability when `--network` is given. Exit codes: **0** = no FAIL, **1** = at least one FAIL, **2** = bad usage. The checks are read-only and the whole pass takes a couple of seconds. An `--apply` flag can repair the safe subset automatically (re-running `scripts/migrate.py` against the app database and, when `FAERS_DATA_PATH` points at real archives, resuming a partial ingestion); `--apply` never invokes pip and never downloads data, so an empty `FAERS_DATA_PATH` is reported and left alone rather than silently treated as a fresh install.
+
+### Corpus load (8 quarters, 2024Q1–2025Q4)
+
+```bash
+# 1. Download the FAERS quarterly archives (network)
+python scripts/download_faers.py
+
+# 2. Ingest, dedupe across quarters, normalize, load
+python scripts/run_ingestion.py
+
+# 3. Recompute the PRR/ROR screen over the loaded background
 python scripts/compute_signals.py --mode both --min-cases 3
+
+# 4. Optional but needed for label coverage: FDA SPL label chunks (DailyMed, network)
+python scripts/ingest_labels.py
+
+# 5. Optional: precompute the dossiers the signal-page panel serves
+python scripts/precompute_dossiers.py
 ```
 
-## Deployment (Render)
+Steps 1 and 2 default to `FAERS_QUARTERS` (`2024q1`–`2025q4`), so the corpus in this README is the no-argument default; pass `--quarters` to load a subset. `docs/runbooks/corpus-load.md` is the operator's runbook for this step, including a load that is interrupted part-way.
 
-This project includes a `render.yaml` Blueprint for one-click deployment on Render.
+After that, a new quarter is one command: `refresh_quarter.py` downloads, ingests, recomputes the screen, then re-runs the label-concordance, regime, quarterly-profile and confounding audits and precomputes dossiers, verifying each stage before the next and writing a report to `data/processed/`. Ingestion takes a single-writer advisory lock, so never run two ingestion or refresh jobs at once; long loads belong in a job runner with a generous timeout, not in a request. Keep `FAERS_DATA_PATH` on a volume if you plan to re-ingest — the extracted archives are the bulk of the storage and are cheap to reuse. The SIDER reference files (label-concordance validation, ~1,300 drugs) are **not** in the repository or the image: mount them read-only at `/srv/pharmasignal/data/reference` as in the `docker run` example. Without them the app still runs and every label check reports `unknown` rather than guessing, and the concordance refresh stage is skipped instead of failed.
 
-1. Fork or use this repository.
-2. Go to [Render Dashboard](https://dashboard.render.com) → **New** → **Blueprint**.
-3. Connect your GitHub repo and select this repository.
-4. Render will detect `render.yaml` and create:
-   - A web service (Docker runtime) with health check at `/readyz`
-   - A managed PostgreSQL database (`pharmasignal-db`)
-5. Set environment variables in the Render dashboard:
-   - `DATABASE_URL` (auto-linked from the database)
-   - `OPENAI_API_KEY` (optional, for LLM dossiers)
-6. Deploy. First build takes ~5-10 minutes.
-7. After deploy, run one-off jobs in Render shell:
-   ```bash
-   python scripts/migrate.py
-   python scripts/download_faers.py --quarter 2025Q4
-   python scripts/run_ingestion.py --quarter 2025Q4
-   python scripts/compute_signals.py --mode both --min-cases 3
-   ```
-
-### Deployment (Railway) — Alternative
+### Smoke test after deploying
 
 ```bash
-railway init
-railway add --database postgres
-railway up
-railway run python scripts/migrate.py
+curl -fsS http://<host>/healthz          # {"status": "ok", ...}
+curl -fsS http://<host>/readyz           # {"status": "ready", "database": "ok"}
+curl -fsS -o /dev/null -w '%{http_code}\n' http://<host>/signals
 ```
 
-Set these environment variables in Railway:
-- `DATABASE_URL` (auto-provided by Railway Postgres)
-- `PORT` (auto-provided by Railway)
-- `OPENAI_API_KEY` (optional)
+`/api/investigate` validates its parameters before it looks at configuration, so a request missing `drug` or `event` answers `400` even while the route is disabled. With both present it answers `503` until `INVESTIGATION_TOKEN_SECRET` (or `ADMIN_API_KEY`) is set, and `401` when it is enabled and the caller's token is missing or expired. `python scripts/doctor.py` inside the same environment is the fastest way to see the interpreter, the configuration, the migration state and the investigation gate in one pass.
 
-## Testing
+## Documentation
 
-```bash
-pytest tests/unit -q        # ~654 unit tests
-pytest tests/integration -q  # ~217 integration tests
-```
+- `docs/plans/01-repository-assessment-and-gap-analysis.md`
+- `docs/plans/02-implementation-plan.md`
+- `docs/plans/03-dependency-plan.md`
+- `docs/plans/04-database-migration-plan.md`
 
-## Project Structure
-
-```
-app/           # Flask application (api, services, repositories, templates)
-scripts/       # Data pipeline and maintenance scripts
-migrations/    # 13 SQL migration files
- tests/         # Unit and integration tests
-docs/          # Documentation, runbooks, screenshots
-```
-
-## License
-
-MIT
+(README grows per spec §57 as phases land: methodology, limitations, installation, running the pipeline, tests. Deployment is covered above.)
