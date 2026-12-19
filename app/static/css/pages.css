@@ -1,0 +1,1584 @@
+/* ==========================================================================
+   PharmaSignal — page composition (Phase 3)
+   --------------------------------------------------------------------------
+   Only what a page needs that a component does not: the masthead and colophon
+   that frame every rebuilt page, the home hero and its search, the case-file
+   list, and the drug page's filter bar and table cells. Everything below reads
+   tokens from tokens.css; a literal colour here would be a bug.
+   ========================================================================== */
+
+/* --- Frame ------------------------------------------------------------- */
+
+.ds-page {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+
+.ds-masthead {
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.ds-masthead__inner {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding-block: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.ds-wordmark {
+  font-family: var(--font-serif);
+  font-size: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ds-wordmark:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.ds-nav {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.ds-nav a {
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  text-decoration: none;
+  padding-block: 0.25rem;
+  border-bottom: 1px solid transparent;
+}
+
+.ds-nav a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--rule-2);
+}
+
+.ds-nav a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.ds-page > main {
+  flex: 1 0 auto;
+  padding-block: var(--s-6) var(--s-8);
+}
+
+/* Colophon: the only place corpus facts are stated as a line of record. */
+.ds-colophon {
+  border-top: 1px solid var(--rule);
+  padding-block: var(--s-4) var(--s-6);
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+
+.ds-colophon__label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+
+/* --- Crumbs ------------------------------------------------------------ */
+
+.ds-crumbs {
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  margin-bottom: var(--s-4);
+}
+
+.ds-crumbs a {
+  color: var(--ink-2);
+}
+
+.ds-crumbs span[aria-current] {
+  color: var(--ink);
+}
+
+/* --- Home hero --------------------------------------------------------- */
+
+.ds-hero {
+  max-width: 54rem;
+  padding-block: var(--s-6) var(--s-7);
+}
+
+.ds-hero__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  letter-spacing: -0.02em;
+  font-weight: 500;
+  margin: var(--s-3) 0 var(--s-4);
+  text-wrap: balance;
+}
+
+.ds-hero__lede {
+  font-size: var(--fs-h3);
+  line-height: 1.45;
+  color: var(--ink-2);
+  max-width: 48ch;
+  margin-bottom: var(--s-5);
+}
+
+/* --- Search ------------------------------------------------------------ */
+
+.ds-search {
+  max-width: 44rem;
+  margin-bottom: var(--s-4);
+}
+
+.ds-search__modes {
+  display: flex;
+  gap: var(--s-3);
+  margin-bottom: var(--s-2);
+}
+
+.ds-search__mode {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  padding: 0 0 0.15rem;
+  font: inherit;
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.ds-search__mode[aria-pressed="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.ds-search__row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-3);
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: var(--s-2);
+}
+
+.ds-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.625rem);
+  color: var(--ink);
+}
+
+.ds-search__input::placeholder {
+  color: var(--ink-3);
+  font-style: italic;
+}
+
+.ds-search__submit {
+  flex: 0 0 auto;
+}
+
+.ds-combo {
+  position: relative;
+}
+
+.ds-combo__list {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  top: calc(100% + 2px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.ds-combo__list[hidden] {
+  display: none;
+}
+
+.ds-combo__option {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 0.55rem 0.75rem;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-combo__option:last-child {
+  border-bottom: 0;
+}
+
+.ds-combo__option[aria-selected="true"],
+.ds-combo__option:hover {
+  background: var(--paper-2);
+}
+
+.ds-combo__meta {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ds-search__hint {
+  margin-top: var(--s-2);
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+}
+
+/* Example queries: links separated by middots, not pills. */
+.ds-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+  margin-top: var(--s-4);
+}
+
+.ds-chips a {
+  color: var(--ink-2);
+  text-transform: none;
+}
+
+/* --- Case files -------------------------------------------------------- */
+
+.ds-casefiles {
+  list-style: none;
+  margin: var(--s-4) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--rule-2);
+}
+
+.ds-casefile {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--s-2) var(--s-5);
+  padding-block: var(--s-5);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-casefile__index {
+  grid-row: 1 / span 3;
+  margin: 0;
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ds-casefile__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h2);
+  font-weight: 500;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.ds-casefile__title a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ds-casefile__title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ds-casefile__verdict {
+  margin: 0;
+}
+
+.ds-casefile__body {
+  margin: 0;
+  max-width: var(--measure);
+  color: var(--ink-2);
+}
+
+@media (max-width: 46rem) {
+  .ds-casefile {
+    grid-template-columns: 1fr;
+  }
+
+  .ds-casefile__index {
+    grid-row: auto;
+  }
+}
+
+/* --- Drug page --------------------------------------------------------- */
+
+.ds-volume {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--s-5);
+  padding-block: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-volume__chart {
+  min-width: 0;
+}
+
+@media (max-width: 52rem) {
+  .ds-volume {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Filter bar: form controls set like a lab notebook header, not a toolbar. */
+.ds-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-4);
+  padding-block: var(--s-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ds-field__label {
+  font-size: var(--fs-meta);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ds-field select,
+.ds-field input[type="number"],
+.ds-field input[type="search"] {
+  font: inherit;
+  font-size: var(--fs-small);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-1);
+  padding: 0.3rem 0.45rem;
+  min-width: 9rem;
+}
+
+.ds-field--check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.3rem;
+}
+
+.ds-field--check label {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: 22rem;
+}
+
+.ds-filters__actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--s-3);
+  align-items: center;
+}
+
+/* Sortable headers: the arrow is drawn only on the active column. */
+.ds-table th a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+}
+
+.ds-table th a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ds-table th[aria-sort] a::after {
+  content: "";
+  font-size: 0.8em;
+}
+
+.ds-table th[aria-sort="descending"] a::after {
+  content: "\2193";
+}
+
+.ds-table th[aria-sort="ascending"] a::after {
+  content: "\2191";
+}
+
+.ds-ci {
+  display: inline-block;
+  width: 7.5rem;
+  height: 1.25rem;
+  vertical-align: middle;
+}
+
+.ds-ci svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ds-table__quarters {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.ds-pagination {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+  padding-block: var(--s-4);
+  border-top: 1px solid var(--rule);
+}
+
+.ds-pagination__links {
+  display: flex;
+  gap: var(--s-4);
+  font-size: var(--fs-small);
+}
+
+.ds-pagination__links a[aria-disabled="true"] {
+  color: var(--ink-3);
+  pointer-events: none;
+  text-decoration: none;
+}
+
+/* --- Utilities --------------------------------------------------------- */
+
+.ds-stack > * + * {
+  margin-top: var(--s-4);
+}
+
+.ds-section {
+  margin-block: var(--s-7);
+}
+
+.ds-section > h2 {
+  margin-bottom: var(--s-3);
+}
+
+.ds-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Signal detail ----------------------------------------------------- */
+
+.ds-verdict-panel {
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+  padding-block: var(--s-4) var(--s-5);
+  margin-block: var(--s-5) var(--s-6);
+}
+
+.ds-verdict-panel__headline {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-3);
+}
+
+.ds-verdict-panel__sentence {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  line-height: 1.4;
+  max-width: 54ch;
+  margin: 0 0 var(--s-4);
+}
+
+.ds-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 54rem;
+}
+
+.ds-checks__row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 14rem) minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: baseline;
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.ds-checks__label {
+  color: var(--ink);
+}
+
+.ds-checks__measured {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 46rem) {
+  .ds-checks__row {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+  }
+
+  .ds-checks__measured {
+    grid-column: 2;
+  }
+}
+
+.ds-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+
+@media (max-width: 62rem) {
+  .ds-evidence {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ds-two-by-two {
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-two-by-two th,
+.ds-two-by-two td {
+  border: 1px solid var(--rule);
+  padding: 0.35rem 0.6rem;
+  text-align: right;
+}
+
+.ds-two-by-two th:first-child,
+.ds-two-by-two td:first-child {
+  text-align: left;
+}
+
+.ds-two-by-two thead th {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.ds-formula {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  padding: var(--s-2) var(--s-3);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  margin: var(--s-2) 0 var(--s-3);
+}
+
+.ds-citation {
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  padding: var(--s-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: var(--s-2) 0;
+}
+
+/* A BibTeX entry is copied verbatim; one click selects the whole thing. */
+.ds-bibtex {
+  user-select: all;
+}
+
+.ds-actions {
+  display: flex;
+  gap: var(--s-4);
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-block: var(--s-4);
+  font-size: var(--fs-small);
+}
+
+/* Content that cannot reflow (the 2×2 arithmetic table) scrolls instead of
+   widening the page. */
+.ds-scroll-x {
+  /* same containment as .ds-table-wrap: absolutely positioned descendants
+     must not escape the scroll box and widen the page */
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+
+/* ==========================================================================
+   PharmaSignal — Command Palette, AI Investigation Dossier & Polish
+   ========================================================================== */
+
+/* --- Masthead extras ---------------------------------------------------- */
+.ds-masthead__brand-group {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.ds-masthead__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+
+.ds-command-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: 0.35rem 0.65rem;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ds-command-trigger:hover {
+  border-color: var(--rule-2);
+  color: var(--ink);
+  background: var(--paper-3);
+}
+
+.ds-command-trigger__label {
+  display: inline-block;
+}
+
+.ds-kbd, kbd {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: 3px;
+  padding: 0.1rem 0.35rem;
+  color: var(--ink-2);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
+}
+
+/* --- Command Palette Modal ---------------------------------------------- */
+.ds-command-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+}
+
+/* the hidden attribute is how the palette is closed, and `display: flex`
+   above outranks the UA sheet's [hidden] rule without this guard */
+.ds-command-dialog[hidden] {
+  display: none;
+}
+
+.ds-command-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.ds-command-box {
+  position: relative;
+  width: 100%;
+  max-width: 580px;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-3);
+  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+  margin-inline: 1rem;
+}
+
+.ds-command-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ds-command-search-icon {
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.ds-command-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  color: var(--ink);
+  outline: none;
+}
+
+.ds-command-input::placeholder {
+  color: var(--ink-3);
+}
+
+.ds-command-esc {
+  flex-shrink: 0;
+}
+
+.ds-command-results {
+  overflow-y: auto;
+  padding: var(--s-2);
+  max-height: 48vh;
+}
+
+.ds-command-category {
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: var(--weight-bold);
+  color: var(--ink-3);
+  padding: var(--s-2) var(--s-3) var(--s-1);
+}
+
+.ds-command-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 0.6rem var(--s-3);
+  border-radius: var(--r-2);
+  text-decoration: none;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.1s ease;
+}
+
+.ds-command-item:hover,
+.ds-command-item.is-selected {
+  background: var(--paper-2);
+  text-decoration: none;
+}
+
+.ds-command-item__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ds-command-item__title {
+  font-weight: 600;
+  font-size: 0.925rem;
+}
+
+.ds-command-item__sub {
+  font-size: 0.775rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-command-tag {
+  font-size: 0.675rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--r-1);
+  border: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+
+.ds-tag--drug {
+  background: var(--paper-2);
+  color: var(--link);
+  border-color: var(--link-underline);
+}
+
+.ds-tag--reaction {
+  background: var(--paper-2);
+  color: var(--v-review-ink);
+  border-color: var(--v-review);
+}
+
+.ds-tag--page {
+  background: var(--paper-2);
+  color: var(--ink-2);
+}
+
+.ds-command-empty,
+.ds-command-loading {
+  padding: var(--s-6) var(--s-4);
+  text-align: center;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.ds-command-footer {
+  display: flex;
+  gap: var(--s-4);
+  padding: var(--s-2) var(--s-4);
+  background: var(--paper-2);
+  border-top: 1px solid var(--rule);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+/* --- AI Investigation & Verification Dossier ----------------------------- */
+.ds-investigation-section {
+  margin-top: var(--s-7);
+}
+
+.ds-investigation {
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-3);
+  padding: var(--s-6);
+  position: relative;
+  overflow: hidden;
+}
+
+.ds-investigation::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--link), var(--v-consistent));
+}
+
+.ds-investigation__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--s-5);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-5);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: var(--s-5);
+}
+
+.ds-investigation__title {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h2);
+  margin: 0 0 var(--s-2);
+}
+
+.ds-investigation__desc {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: 60ch;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ds-investigation__actions {
+  display: flex;
+  gap: var(--s-3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ds-select {
+  font-family: var(--font-sans);
+  font-size: var(--fs-small);
+  color: var(--ink);
+  background: var(--paper-2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r-2);
+  padding: 0.45rem 0.85rem;
+  outline: none;
+}
+
+.ds-btn--primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+.ds-btn--primary:hover {
+  background: var(--ink-2);
+  color: var(--paper);
+  border-color: var(--ink-2);
+}
+
+.ds-btn--sm {
+  font-size: var(--fs-meta);
+  padding: 0.25rem 0.55rem;
+}
+
+/* Idle Cards */
+.ds-investigation-idle__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-4);
+}
+
+.ds-idle-card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-4);
+}
+
+.ds-idle-card__num {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-3);
+  margin-bottom: var(--s-1);
+}
+
+.ds-idle-card strong {
+  display: block;
+  font-size: 0.95rem;
+  margin-bottom: var(--s-1);
+}
+
+.ds-idle-card p {
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Progress Stepper */
+.ds-investigation-progress {
+  padding: var(--s-4) 0;
+}
+
+.ds-investigation-progress__header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
+}
+
+.ds-investigation-spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--rule);
+  border-top-color: var(--link);
+  border-radius: 50%;
+  animation: ds-spin 0.8s linear infinite;
+}
+
+@keyframes ds-spin {
+  to { transform: rotate(360deg); }
+}
+
+.ds-investigation-stepper {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s-4);
+}
+
+.ds-step {
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  opacity: 0.5;
+  transition: opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.ds-step.is-active {
+  opacity: 1;
+  border-color: var(--link);
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--link);
+}
+
+.ds-step.is-complete {
+  opacity: 0.95;
+  border-color: var(--v-consistent);
+}
+
+.ds-step.is-complete .ds-step__num {
+  background: var(--v-consistent-bg);
+  color: var(--v-consistent-ink);
+  border-color: var(--v-consistent);
+}
+
+.ds-step__num {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--paper);
+  border: 1px solid var(--rule-2);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ds-step__content {
+  display: flex;
+  flex-direction: column;
+}
+
+.ds-step__title {
+  font-size: 0.825rem;
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.ds-step__desc {
+  font-size: 0.7rem;
+  color: var(--ink-2);
+  line-height: 1.35;
+}
+
+/* Dossier Results View */
+.ds-dossier {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.ds-dossier__banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-5);
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+  flex-wrap: wrap;
+}
+
+.ds-dossier__banner--consistent {
+  border-color: var(--v-consistent);
+  background: var(--v-consistent-bg);
+}
+
+.ds-dossier__banner--review {
+  border-color: var(--v-review);
+  background: var(--v-review-bg);
+}
+
+.ds-dossier__headline {
+  flex: 1;
+}
+
+.ds-trace-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--r-1);
+}
+
+.ds-trace-arrow {
+  color: var(--ink-3);
+  font-size: 0.8rem;
+}
+
+.ds-scorecard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--s-4);
+}
+
+.ds-scorecard__card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-4);
+}
+
+.ds-scorecard__label {
+  display: block;
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: var(--weight-bold);
+  color: var(--ink-2);
+  margin-bottom: var(--s-1);
+}
+
+.ds-scorecard__value {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: var(--s-1);
+}
+
+.ds-scorecard__sub {
+  display: block;
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+/* A gate that failed has to be visible, not just readable. */
+.ds-scorecard__card--fail {
+  border-color: var(--v-artifact-ink);
+}
+
+.ds-scorecard__card--fail .ds-scorecard__value {
+  color: var(--v-artifact-ink);
+}
+
+.ds-dossier__subheading {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  margin: 0 0 var(--s-3);
+}
+
+.ds-dossier-list {
+  padding-left: 1.25rem;
+  margin: var(--s-2) 0;
+  line-height: 1.6;
+}
+
+.ds-citations-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.ds-citation-card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--link);
+  border-radius: var(--r-2);
+  padding: var(--s-3) var(--s-4);
+}
+
+.ds-citation-card__header {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-meta);
+  margin-bottom: var(--s-2);
+}
+
+.ds-citation-card__badge {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.ds-citation-card__status {
+  color: var(--v-consistent-ink);
+  font-weight: 600;
+}
+
+.ds-citation-card__quote {
+  font-style: italic;
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.ds-dossier__raw-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--s-2);
+}
+
+/* The panel's saved copy: the link that outlives the tab. */
+.ds-dossier__permalink {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+/* --- Stored dossier page (permalink, printed or read on screen) --------- */
+.ds-dossier-doc__banner {
+  border-left-width: 3px;
+}
+
+.ds-dossier-doc__banner--consistent {
+  border-left-color: var(--v-consistent);
+}
+
+.ds-dossier-doc__banner--review {
+  border-left-color: var(--v-review);
+}
+
+.ds-dossier-doc__stale {
+  border-left: 3px solid var(--v-review);
+  padding-left: var(--s-4);
+  margin: var(--s-5) 0;
+}
+
+.ds-dossier-doc__summary h3 {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  margin: var(--s-5) 0 var(--s-2);
+}
+
+.ds-dossier-doc__summary p {
+  max-width: var(--measure);
+  line-height: 1.6;
+}
+
+.ds-provenance {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-2) var(--s-5);
+  margin: var(--s-4) 0 var(--s-6);
+  font-size: var(--fs-small);
+}
+
+.ds-provenance dt {
+  color: var(--ink-2);
+  font-weight: var(--weight-bold);
+}
+
+/* Every value is pinned to the second column. A definition list often has a
+   second <dd> under one term (the note explaining where a fingerprint came
+   from), and left to auto-placement that note lands in the label column —
+   whose width is max-content, so the column grew to the width of the whole
+   sentence (1,517 px measured) and pushed the page sideways at every width. */
+.ds-provenance dd {
+  margin: 0;
+  grid-column: 2;
+}
+
+/* Phone width: labels above their values, no two-column squeeze. */
+@media (max-width: 34rem) {
+  .ds-provenance {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-1) var(--s-2);
+  }
+
+  .ds-provenance dd {
+    grid-column: 1;
+    margin-bottom: var(--s-2);
+  }
+}
+
+/* An identifier can be longer than the column; wrap it, never clip it. */
+.ds-provenance__hash {
+  overflow-wrap: anywhere;
+}
+
+/* --- Print / PDF --------------------------------------------------------
+   A dossier permalink is meant to be printed or saved as a PDF, so printing
+   is a supported view, not the browser's best guess: navigation, actions and
+   the command palette go, the page keeps its figures and provenance, and the
+   surfaces are forced light so a dark-mode reader does not print a black
+   page. */
+@media print {
+  :root {
+    --paper: #ffffff;
+    --paper-2: #ffffff;
+    --ink: #000000;
+    --ink-2: #222222;
+    --ink-3: #444444;
+    --rule: #cccccc;
+    --rule-2: #bbbbbb;
+  }
+
+  .ds-masthead,
+  .ds-colophon,
+  .ds-skip,
+  .ds-crumbs,
+  .ds-command-dialog,
+  .ds-no-print {
+    display: none !important;
+  }
+
+  .ds-shell {
+    max-width: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .ds-page-header {
+    padding-top: 0;
+  }
+
+  .ds-page-header__title {
+    font-size: 1.75rem;
+  }
+
+  .ds-scorecard {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .ds-scorecard__card,
+  .ds-citation-card,
+  .ds-table-wrap,
+  .ds-dossier-doc__banner {
+    break-inside: avoid;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .ds-section {
+    break-inside: auto;
+  }
+}
+
+/* --- Demographics & Distribution Bars ----------------------------------- */
+.ds-distro-card {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--s-5);
+}
+
+.ds-distro-card h3 {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  margin: 0 0 var(--s-4);
+}
+
+.ds-distro-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.ds-distro-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ds-distro-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-small);
+}
+
+.ds-distro-name {
+  color: var(--ink);
+}
+
+.ds-distro-count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+.ds-distro-bar-track {
+  width: 100%;
+  height: 6px;
+  background: var(--rule);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.ds-distro-bar-fill {
+  height: 100%;
+  background: var(--link);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.ds-distro-bar-fill--alt {
+  background: var(--v-consistent);
+}
+
+.ds-tag--subtle {
+  background: var(--paper-2);
+  color: var(--ink-2);
+  border: 1px solid var(--rule);
+  font-size: 0.675rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--r-1);
+}
+
+/* --- Focus-drug cards: the markup that used to be inline on the dashboard */
+.ds-evidence--auto {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.ds-distro-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--s-2);
+}
+
+.ds-distro-card__head h3 {
+  margin: 0;
+}
+
+.ds-distro-card__foot {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.ds-distro-card__signal {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+/* --- Bar widths ----------------------------------------------------------
+   A data-driven width cannot be a hand-written class and a style attribute is
+   blocked by style-src, so the template picks an integer-percent class from
+   this generated set (.ds-w-0 ... .ds-w-100). Rounding to whole percent is
+   sub-pixel at every bar width in use. */
+.ds-w-0 { width: 0%; }
+.ds-w-1 { width: 1%; }
+.ds-w-2 { width: 2%; }
+.ds-w-3 { width: 3%; }
+.ds-w-4 { width: 4%; }
+.ds-w-5 { width: 5%; }
+.ds-w-6 { width: 6%; }
+.ds-w-7 { width: 7%; }
+.ds-w-8 { width: 8%; }
+.ds-w-9 { width: 9%; }
+.ds-w-10 { width: 10%; }
+.ds-w-11 { width: 11%; }
+.ds-w-12 { width: 12%; }
+.ds-w-13 { width: 13%; }
+.ds-w-14 { width: 14%; }
+.ds-w-15 { width: 15%; }
+.ds-w-16 { width: 16%; }
+.ds-w-17 { width: 17%; }
+.ds-w-18 { width: 18%; }
+.ds-w-19 { width: 19%; }
+.ds-w-20 { width: 20%; }
+.ds-w-21 { width: 21%; }
+.ds-w-22 { width: 22%; }
+.ds-w-23 { width: 23%; }
+.ds-w-24 { width: 24%; }
+.ds-w-25 { width: 25%; }
+.ds-w-26 { width: 26%; }
+.ds-w-27 { width: 27%; }
+.ds-w-28 { width: 28%; }
+.ds-w-29 { width: 29%; }
+.ds-w-30 { width: 30%; }
+.ds-w-31 { width: 31%; }
+.ds-w-32 { width: 32%; }
+.ds-w-33 { width: 33%; }
+.ds-w-34 { width: 34%; }
+.ds-w-35 { width: 35%; }
+.ds-w-36 { width: 36%; }
+.ds-w-37 { width: 37%; }
+.ds-w-38 { width: 38%; }
+.ds-w-39 { width: 39%; }
+.ds-w-40 { width: 40%; }
+.ds-w-41 { width: 41%; }
+.ds-w-42 { width: 42%; }
+.ds-w-43 { width: 43%; }
+.ds-w-44 { width: 44%; }
+.ds-w-45 { width: 45%; }
+.ds-w-46 { width: 46%; }
+.ds-w-47 { width: 47%; }
+.ds-w-48 { width: 48%; }
+.ds-w-49 { width: 49%; }
+.ds-w-50 { width: 50%; }
+.ds-w-51 { width: 51%; }
+.ds-w-52 { width: 52%; }
+.ds-w-53 { width: 53%; }
+.ds-w-54 { width: 54%; }
+.ds-w-55 { width: 55%; }
+.ds-w-56 { width: 56%; }
+.ds-w-57 { width: 57%; }
+.ds-w-58 { width: 58%; }
+.ds-w-59 { width: 59%; }
+.ds-w-60 { width: 60%; }
+.ds-w-61 { width: 61%; }
+.ds-w-62 { width: 62%; }
+.ds-w-63 { width: 63%; }
+.ds-w-64 { width: 64%; }
+.ds-w-65 { width: 65%; }
+.ds-w-66 { width: 66%; }
+.ds-w-67 { width: 67%; }
+.ds-w-68 { width: 68%; }
+.ds-w-69 { width: 69%; }
+.ds-w-70 { width: 70%; }
+.ds-w-71 { width: 71%; }
+.ds-w-72 { width: 72%; }
+.ds-w-73 { width: 73%; }
+.ds-w-74 { width: 74%; }
+.ds-w-75 { width: 75%; }
+.ds-w-76 { width: 76%; }
+.ds-w-77 { width: 77%; }
+.ds-w-78 { width: 78%; }
+.ds-w-79 { width: 79%; }
+.ds-w-80 { width: 80%; }
+.ds-w-81 { width: 81%; }
+.ds-w-82 { width: 82%; }
+.ds-w-83 { width: 83%; }
+.ds-w-84 { width: 84%; }
+.ds-w-85 { width: 85%; }
+.ds-w-86 { width: 86%; }
+.ds-w-87 { width: 87%; }
+.ds-w-88 { width: 88%; }
+.ds-w-89 { width: 89%; }
+.ds-w-90 { width: 90%; }
+.ds-w-91 { width: 91%; }
+.ds-w-92 { width: 92%; }
+.ds-w-93 { width: 93%; }
+.ds-w-94 { width: 94%; }
+.ds-w-95 { width: 95%; }
+.ds-w-96 { width: 96%; }
+.ds-w-97 { width: 97%; }
+.ds-w-98 { width: 98%; }
+.ds-w-99 { width: 99%; }
+.ds-w-100 { width: 100%; }
+
+/* loading bar for data-quality audit */
+.ds-loading-bar { width: 100%; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin: 1rem 0; }
+.ds-loading-bar span { display: block; height: 100%; width: 40%; background: #2563eb; border-radius: 3px; animation: ds-loading-slide 1.2s ease-in-out infinite; }
+@keyframes ds-loading-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
