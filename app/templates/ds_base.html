@@ -1,0 +1,53 @@
+{# One shell for every error a reader can reach: 404, 500 and the query
+   timeout's 503. It extends ds_base.html so a wrong link still lands inside
+   the product — masthead, search, navigation — instead of a blank page.
+
+   It reads no database on purpose: an error page that queries the corpus can
+   fail for the same reason the page did, and the second failure is what the
+   reader would see. #}
+{% extends "ds_base.html" %}
+
+{% block title %}{{ status_code }} {{ heading }} — PharmaSignal{% endblock %}
+{% block meta_description %}{{ explanation }}{% endblock %}
+
+{% block content %}
+<header class="ds-page-header">
+  <p class="ds-eyebrow">Error {{ status_code }}</p>
+  <h1 class="ds-page-header__title">{{ heading }}</h1>
+  <p class="ds-page-header__standfirst">{{ explanation }}</p>
+  {% if detail %}
+  <p class="ds-meta"><span class="ds-meta__item">{{ detail }}</span></p>
+  {% endif %}
+</header>
+
+<section class="ds-section" aria-labelledby="error-next">
+  <h2 id="error-next">Find what you were looking for</h2>
+  <form class="ds-combo" action="/signals" method="get" role="search">
+    <div class="ds-search__row">
+      <label class="ds-visually-hidden" for="error-search">Drug name</label>
+      <input
+        class="ds-search__input"
+        id="error-search"
+        name="drug"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Drug name, e.g. ATORVASTATIN">
+      <button class="ds-btn ds-search__submit" type="submit">Open signals</button>
+    </div>
+  </form>
+
+  <div class="ds-actions">
+    <a href="/">Home</a>
+    <a href="/signals">All screened signals</a>
+    <a href="/data-quality">Data audit</a>
+    <a href="/api/health">API health</a>
+  </div>
+
+  <p class="ds-note">
+    The search box reads only the drugs and reactions in the corpus this server
+    has loaded, so a term that is absent here is absent from the data rather
+    than from the product.
+  </p>
+</section>
+{% endblock %}
