@@ -5,10 +5,7 @@ and all profile_verdict outcomes: elevation_is_new, consistent, mixed, insuffici
 """
 from __future__ import annotations
 
-import pytest
-
 from app.statistics.qprofile import (
-    DEFAULT_THRESHOLDS,
     profile_verdict,
     quarter_prr,
     quarterly_profiles,

@@ -20,16 +20,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import settings                      # noqa: E402
-from app.faers import normalize as nz                # noqa: E402
 from app.faers.dedupe import VersionRecord           # noqa: E402
-from app.faers.parse import normalize_quarter, parse_quarter  # noqa: E402
+from app.faers.parse import (discover_quarter_files, normalize_quarter,  # noqa: E402
+                             parse_quarter)
 from app.faers.provenance import archive_hashes, code_revision  # noqa: E402
 from app.faers.quality import QualityReport          # noqa: E402
 from app.faers.transform import transform_quarter    # noqa: E402
 from app.repositories import loader, signal_repository  # noqa: E402
 from psycopg2.extras import Json                      # noqa: E402
 
+# Required per quarter. OUTC is optional: old archives and the fixture set
+# may not ship it, and a quarter without it simply has no outcome rows.
 DATASETS = ("demo", "drug", "reac")
+OPTIONAL_DATASETS = ("outc",)
 
 # Advisory-lock id for the single-writer ingestion pipeline (spec §7).
 INGEST_LOCK_ID = 8115201
@@ -272,15 +275,20 @@ def main(argv: list[str] | None = None) -> int:
         total_load = loader.LoadStats()
         for quarter, directory in pairs:
             print(f"[ingest] {quarter}: parsing {directory}")
-            parsed = parse_quarter(directory, quarter, datasets=DATASETS)
+            found = discover_quarter_files(directory, quarter)
+            datasets = DATASETS + tuple(d for d in OPTIONAL_DATASETS
+                                        if d in found)
+            parsed = parse_quarter(directory, quarter, datasets=datasets)
             rows, stats = transform_quarter(parsed)
             ls = loader.load_quarter(conn, quarter, rows)
             for attr in ("cases_inserted", "cases_skipped", "drugs_inserted",
-                         "drugs_skipped", "events_inserted", "events_skipped"):
+                         "drugs_skipped", "events_inserted", "events_skipped",
+                         "outcomes_inserted", "outcomes_skipped"):
                 setattr(total_load, attr, getattr(total_load, attr) + getattr(ls, attr))
             report.add_stats(stats)
             print(f"[ingest] {quarter}: cases={len(rows['cases'])} "
                   f"drugs={len(rows['case_drugs'])} events={len(rows['case_events'])} "
+                  f"outcomes={len(rows['outcomes'])} "
                   f"(inserted cases {ls.cases_inserted}, skipped {ls.cases_skipped})")
             report.status = "partial"
             _persist_run_report(conn, run_id, report)

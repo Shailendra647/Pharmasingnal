@@ -22,6 +22,7 @@ import pytest
 from psycopg2.extras import execute_values
 
 from app.statistics.engine import compute_signals
+from app.repositories import signal_repository as repo
 from app.statistics.trend import pair_quarterly_series, quarterly_volume
 
 
@@ -280,3 +281,74 @@ def test_trend_modules_on_fixtures(signals_conn):
     by_q2 = {p["quarter"]: p["a"] for p in series}
     assert by_q2["2024q1"] == 1     # case 100050
     assert by_q2["2024q2"] == 0
+
+
+def test_serious_outcome_share_computed(signals_conn):
+    """Serious-outcome share = serious cases / a, precomputed at ingest time."""
+    cur = signals_conn.cursor()
+    _load_synthetic(cur)
+    # 10 of the 40 co-occurring cases carry a serious outcome (DE)
+    cur.execute("""
+        INSERT INTO outcomes (primaryid, case_id, outcome_code)
+        SELECT primaryid, case_id, 'DE' FROM case_drugs
+        WHERE drug_normalized = 'SYNDRUGA' AND primaryid IN (
+            SELECT primaryid FROM case_events WHERE event_term = 'SYNEVENTX'
+        )
+        LIMIT 10
+    """)
+    signals_conn.commit()
+
+    compute_signals(signals_conn, primary_suspect_only=False,
+                    quarters=["2099q1", "2099q2"], min_cases=3)
+
+    cur.execute("""
+        SELECT serious_outcome_share FROM signal_scores
+        WHERE drug = 'SYNDRUGA' AND event = 'SYNEVENTX'
+          AND period = 'all' AND NOT primary_suspect_mode
+    """)
+    share = cur.fetchone()[0]
+    from pytest import approx
+    assert share == approx(10 / 40)
+
+
+def test_serious_outcome_share_zero_without_outcomes(signals_conn):
+    """No outcomes data -> share is 0.0 (matches prior subquery behaviour)."""
+    cur = signals_conn.cursor()
+    _load_synthetic(cur)
+    signals_conn.commit()
+
+    compute_signals(signals_conn, primary_suspect_only=False,
+                    quarters=["2099q1", "2099q2"], min_cases=3)
+
+    cur.execute("""
+        SELECT serious_outcome_share FROM signal_scores
+        WHERE drug = 'SYNDRUGA' AND event = 'SYNEVENTX'
+          AND period = 'all' AND NOT primary_suspect_mode
+    """)
+    assert cur.fetchone()[0] == 0.0
+
+
+def test_csv_export_includes_serious_outcome_share(signals_conn):
+    """After ingestion, the CSV export carries a populated serious_outcome_share."""
+    cur = signals_conn.cursor()
+    _load_synthetic(cur)
+    cur.execute("""
+        INSERT INTO outcomes (primaryid, case_id, outcome_code)
+        SELECT primaryid, case_id, 'DE' FROM case_drugs
+        WHERE drug_normalized = 'SYNDRUGA' AND primaryid IN (
+            SELECT primaryid FROM case_events WHERE event_term = 'SYNEVENTX'
+        )
+        LIMIT 10
+    """)
+    signals_conn.commit()
+
+    compute_signals(signals_conn, primary_suspect_only=False,
+                    quarters=["2099q1", "2099q2"], min_cases=3)
+
+    rows, total = repo.export_signals(signals_conn, drug="SYNDRUGA",
+                                     min_cases=3)
+    assert total >= 1
+    row = next(r for r in rows if r["event"] == "SYNEVENTX")
+    assert "serious_outcome_share" in row
+    from pytest import approx
+    assert row["serious_outcome_share"] == approx(10 / 40)

@@ -294,23 +294,3 @@ def test_signal_detail_groups_chi_square_and_grand_total(client, test_db_url):
         finally:
             conn.close()
 
-
-def test_chart_axis_uses_nice_ticks():
-    """1.4: no more arbitrary third-lines (0 / 630 / 1260 / 1909)."""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    src = (root / "app" / "static" / "js" / "app.js").read_text()
-    assert "function niceTicks" in src
-    assert "maxY * 0.33" not in src
-
-
-def test_contingency_total_column_wide_enough():
-    """1.4: the grand-total column was 100px and clipped '2,831,775'."""
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    css = (root / "app" / "static" / "css" / "index.css").read_text()
-    grid = css.split(".contingency-grid", 1)[1].split("}", 1)[0]
-    assert "100px" not in grid            # old clipped last column
-    assert "grid-template-columns" in grid

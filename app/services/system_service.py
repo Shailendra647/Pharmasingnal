@@ -1,10 +1,14 @@
 """Service layer for API operations (spec §46: routes → services → repositories)."""
 from __future__ import annotations
 
+import json
 import os
+import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
+from app.config import settings
 from app.repositories import system_repository as repo
 
 # Phase 1.3: the audit block is built from live queries that scan the whole
@@ -12,6 +16,11 @@ from app.repositories import system_repository as repo
 # stays responsive while remaining measured — values refresh every TTL.
 _AUDIT_CACHE: dict[str, tuple[float, dict]] = {}
 _AUDIT_TTL_SECONDS = 300
+
+# In-progress async audit jobs, keyed by database_url. Each holds a threading
+# Event that is set once the computation finishes, plus its result.
+_AUDIT_JOBS: dict[str, dict] = {}
+_AUDIT_JOBS_LOCK = threading.Lock()
 
 
 # Nothing was read, so the run summary carries no provenance. Used by the
@@ -24,6 +33,10 @@ _NO_PROVENANCE = {"archive_sha256s": {}, "code_revision": None}
 def clear_audit_cache() -> None:
     """Drop cached audit payloads (tests, and callers after a load)."""
     _AUDIT_CACHE.clear()
+    try:
+        _disk_cache_path().unlink(missing_ok=True)
+    except Exception:
+        pass
 
 
 def _human_dt(iso: str | None) -> str | None:
@@ -41,6 +54,42 @@ def _cache_allowed() -> bool:
     """False under pytest: integration tests mutate the database between
     requests, and a 5-minute cache would serve them stale counts."""
     return not os.environ.get("PYTEST_CURRENT_TEST")
+
+
+def _disk_cache_path() -> Path:
+    return settings.processed_data_path() / "audit_cache.json"
+
+
+def _disk_cache_read(key: str) -> dict | None:
+    if not _cache_allowed():
+        return None
+    path = _disk_cache_path()
+    try:
+        if not path.exists():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("key") != key:
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _disk_cache_write(key: str, counts: dict, audit: dict,
+                      run_provenance: dict) -> None:
+    if not _cache_allowed():
+        return
+    path = _disk_cache_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "key": key,
+            "counts": counts,
+            "audit": audit,
+            "run_provenance": run_provenance,
+        }), encoding="utf-8")
+    except Exception:
+        pass
 
 
 class SystemService:
@@ -70,6 +119,11 @@ class SystemService:
 
         No report yet is a valid state (fresh database) -> 200 with
         report: null, not an error. DB unreachable -> 503.
+
+        The live audit can take ~15-20 s on a large corpus. In production
+        (not under pytest) a cold cache returns 202 immediately and computes
+        the audit in a background thread; callers poll until 200. Under pytest
+        the audit is computed synchronously so tests stay deterministic.
         """
         db_ok, db_error = repo.check_database(self.database_url)
         if not db_ok:
@@ -84,27 +138,91 @@ class SystemService:
                 "message": "No ingestion has completed yet; no quality report exists.",
             }, 200
         report = entry["report"]
-        counts, audit = self._counts_and_audit(entry)
+
+        sync = not _cache_allowed()
+
+        # Fast paths only when caching is allowed (never under pytest, so tests
+        # that monkeypatch repository functions see the failure branch).
+        if _cache_allowed():
+            cached = _AUDIT_CACHE.get(self.database_url)
+            now = time.time()
+            if cached and now - cached[0] < _AUDIT_TTL_SECONDS:
+                audit = dict(cached[1]["audit"])
+                audit["run"] = self._run_summary(entry,
+                                                 cached[1]["run_provenance"])
+                return self._data_quality_payload(entry, report, cached[1]["counts"],
+                                                audit), 200
+            key = f"{self.database_url}|{entry.get('report_id')}|{entry.get('run_id')}"
+            if key is not None:
+                disk = _disk_cache_read(key)
+                if disk is not None:
+                    _AUDIT_CACHE[self.database_url] = (now, {
+                        "counts": disk["counts"],
+                        "audit": disk["audit"],
+                        "run_provenance": disk.get("run_provenance", _NO_PROVENANCE),
+                    })
+                    audit = dict(disk["audit"])
+                    audit["run"] = self._run_summary(
+                        entry, disk.get("run_provenance", _NO_PROVENANCE))
+                    return self._data_quality_payload(entry, report, disk["counts"],
+                                                    audit), 200
+
+        if sync:
+            counts, audit = self._counts_and_audit(entry)
+            return self._data_quality_payload(entry, report, counts, audit), 200
+
+        # Async: kick off (or reuse) a background computation.
+        job = self._get_or_start_audit_job(entry)
+        if job["event"].is_set():
+            if job.get("error"):
+                return {"status": "degraded", "report": None,
+                        "error": job["error"]}, 503
+            counts, audit = job["result"]
+            return self._data_quality_payload(entry, report, counts, audit), 200
+        return {"status": "computing", "report_id": entry["report_id"],
+                "run_id": entry["run_id"], "started_at": job["started"]}, 202
+
+    def _data_quality_payload(self, entry, report, counts, audit):
         return {
             "status": "ok",
             "report_id": entry["report_id"],
             "run_id": entry["run_id"],
             "generated_at": entry["generated_at"],
             "quarters": entry["quarters"],
-            # 'partial' while its run was killed mid-flight; consumers must
-            # not treat it as a complete picture.
             "report_status": report.get("status", "complete"),
-            # Convenience slices for dashboards; full report stays intact.
             "stage_totals": report.get("stage_totals", {}),
-            # LIVE counts (Phase 1.1): never the ingest-time snapshot, which
-            # is frozen in the stored report under report.database_counts.
             "database_counts": counts,
-            # Kept for provenance: what the counts were when run #N finished.
             "database_counts_at_ingest": report.get("database_counts", {}),
             "per_quarter": report.get("per_quarter", []),
             "report": report,
             "audit": audit,
-        }, 200
+        }
+
+    def _get_or_start_audit_job(self, entry):
+        with _AUDIT_JOBS_LOCK:
+            job = _AUDIT_JOBS.get(self.database_url)
+            if job is None or (job["result"] is None and job.get("error") is None
+                               and (job["thread"] is None
+                                    or not job["thread"].is_alive())):
+                # stale/dead job without result: replace
+                job = {"event": threading.Event(), "result": None,
+                       "error": None, "started": time.time(), "thread": None}
+                _AUDIT_JOBS[self.database_url] = job
+            if job["thread"] is None:
+                t = threading.Thread(
+                    target=self._run_audit_job, args=(entry, job), daemon=True)
+                job["thread"] = t
+                t.start()
+            return job
+
+    def _run_audit_job(self, entry, job):
+        try:
+            counts, audit = self._counts_and_audit(entry)
+            job["result"] = (counts, audit)
+        except Exception as exc:  # pragma: no cover - defensive
+            job["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        finally:
+            job["event"].set()
 
     # ------------------------------------------------------------------
     # Phase 1.3: single, flat, documented audit schema for /data-quality.
@@ -132,13 +250,9 @@ class SystemService:
 
         Cached for _AUDIT_TTL_SECONDS per database_url (never under pytest).
         """
-        cached = _AUDIT_CACHE.get(self.database_url)
         now = time.time()
-        if _cache_allowed() and cached and now - cached[0] < _AUDIT_TTL_SECONDS:
-            audit = dict(cached[1]["audit"])
-            audit["run"] = self._run_summary(entry,
-                                             cached[1]["run_provenance"])
-            return cached[1]["counts"], audit
+        key = (f"{self.database_url}|{entry.get('report_id')}|{entry.get('run_id')}"
+               if _cache_allowed() else None)
 
         try:
             counts = repo.live_quality_counts(self.database_url)
@@ -265,6 +379,8 @@ class SystemService:
         _AUDIT_CACHE[self.database_url] = (now, {"counts": counts,
                                                   "audit": audit,
                                                   "run_provenance": run_provenance})
+        if key is not None:
+            _disk_cache_write(key, counts, audit, run_provenance)
         out = dict(audit)
         out["run"] = self._run_summary(entry, run_provenance)
         return counts, out

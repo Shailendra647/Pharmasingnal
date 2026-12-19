@@ -52,7 +52,9 @@ def summary_html(text: str | None) -> Markup:
             if in_list:
                 blocks.append("</ul>")
                 in_list = False
-            blocks.append(f"<h4>{_inline(line[3:])}</h4>")
+            # h3, not h4: the page above is h1 with h2 sections, so an h4
+            # skipped a level on every dossier permalink (measured: 1 skip).
+            blocks.append(f"<h3>{_inline(line[3:])}</h3>")
         elif line.startswith("# "):
             if in_list:
                 blocks.append("</ul>")

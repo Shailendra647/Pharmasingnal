@@ -21,6 +21,18 @@ __pycache__/
 artifacts/
 screenshots/
 
+# Chat attachments and coverage output (local only)
+.cloud-attachments/
+.coverage
+htmlcov/
+
+# Local tooling and generated media (never commit)
+.tools/
+video/
+deliverables/
+.work-portfolio/
+.fonts_publicsans.b64
+
 # OS / editor
 .DS_Store
 .idea/

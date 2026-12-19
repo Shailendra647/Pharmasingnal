@@ -1,8 +1,6 @@
 """Unit tests for deterministic claim verifier, citation checker, and causal guard (spec §27–32)."""
 from __future__ import annotations
 
-import pytest
-
 from app.verification.claim_verifier import (
     Citation,
     StructuredClaim,

@@ -25,6 +25,7 @@ CASE_COLS = ("primaryid", "case_id", "event_date", "report_date", "age_years",
 DRUG_COLS = ("primaryid", "case_id", "drug_seq", "drug_normalized",
              "drug_original", "role", "route", "dose_text")
 EVENT_COLS = ("primaryid", "case_id", "event_term")
+OUTCOME_COLS = ("primaryid", "case_id", "outcome_code")
 
 
 def connect(database_url: str):
@@ -70,6 +71,8 @@ class LoadStats:
     drugs_skipped: int = 0
     events_inserted: int = 0
     events_skipped: int = 0
+    outcomes_inserted: int = 0
+    outcomes_skipped: int = 0
     marked_current: int = 0
     marked_stale: int = 0
     details: dict = field(default_factory=dict)
@@ -79,6 +82,7 @@ def _staging_ddl(cur) -> None:
     cur.execute("DROP TABLE IF EXISTS _stg_cases")
     cur.execute("DROP TABLE IF EXISTS _stg_case_drugs")
     cur.execute("DROP TABLE IF EXISTS _stg_case_events")
+    cur.execute("DROP TABLE IF EXISTS _stg_outcomes")
     cur.execute("""CREATE UNLOGGED TABLE _stg_cases (
         primaryid TEXT, case_id TEXT, event_date TEXT, report_date TEXT,
         age_years DOUBLE PRECISION, sex TEXT, country TEXT,
@@ -89,6 +93,8 @@ def _staging_ddl(cur) -> None:
         drug_original TEXT, role TEXT, route TEXT, dose_text TEXT)""")
     cur.execute("""CREATE UNLOGGED TABLE _stg_case_events (
         primaryid TEXT, case_id TEXT, event_term TEXT)""")
+    cur.execute("""CREATE UNLOGGED TABLE _stg_outcomes (
+        primaryid TEXT, case_id TEXT, outcome_code TEXT)""")
 
     cur.execute("""CREATE UNLOGGED TABLE _stg_current (
         case_id TEXT PRIMARY KEY, primaryid TEXT)""")
@@ -104,6 +110,7 @@ def load_quarter(conn, quarter: str, quarter_rows: dict[str, list[tuple]]) -> Lo
         _copy_rows(cur, "_stg_cases", CASE_COLS, quarter_rows.get("cases", []))
         _copy_rows(cur, "_stg_case_drugs", DRUG_COLS, quarter_rows.get("case_drugs", []))
         _copy_rows(cur, "_stg_case_events", EVENT_COLS, quarter_rows.get("case_events", []))
+        _copy_rows(cur, "_stg_outcomes", OUTCOME_COLS, quarter_rows.get("outcomes", []))
 
         cur.execute("""
             INSERT INTO cases (primaryid, case_id, event_date, report_date,
@@ -143,9 +150,21 @@ def load_quarter(conn, quarter: str, quarter_rows: dict[str, list[tuple]]) -> Lo
         stats.events_inserted = cur.rowcount
         stats.events_skipped = len(quarter_rows.get("case_events", [])) - stats.events_inserted
 
+        cur.execute("""
+            INSERT INTO outcomes (primaryid, case_id, outcome_code)
+            SELECT o.primaryid, o.case_id, o.outcome_code
+            FROM _stg_outcomes o
+            JOIN cases c ON c.primaryid = o.primaryid
+            WHERE c.source_quarter = %s
+            ON CONFLICT DO NOTHING
+        """, (quarter,))
+        stats.outcomes_inserted = cur.rowcount
+        stats.outcomes_skipped = len(quarter_rows.get("outcomes", [])) - stats.outcomes_inserted
+
         cur.execute("DROP TABLE IF EXISTS _stg_cases")
         cur.execute("DROP TABLE IF EXISTS _stg_case_drugs")
         cur.execute("DROP TABLE IF EXISTS _stg_case_events")
+        cur.execute("DROP TABLE IF EXISTS _stg_outcomes")
         cur.execute("DROP TABLE IF EXISTS _stg_current")
     return stats
 
@@ -188,7 +207,7 @@ def apply_dedup(conn, version_records: list[VersionRecord]) -> LoadStats:
 
 
 def database_counts(conn) -> dict[str, int]:
-    tables = ["cases", "case_drugs", "case_events", "signal_scores",
+    tables = ["cases", "case_drugs", "case_events", "outcomes", "signal_scores",
               "doc_chunks", "eval_questions", "eval_results"]
     out: dict[str, int] = {}
     with conn.cursor() as cur:

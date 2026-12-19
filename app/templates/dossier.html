@@ -25,7 +25,7 @@
 {% block content %}
 <nav class="ds-crumbs" aria-label="Breadcrumb">
   <a href="/signals">Signals</a> <span aria-hidden="true">/</span>
-  <a href="/drugs/{{ dossier.drug }}">{{ dossier.drug }}</a> <span aria-hidden="true">/</span>
+  <a href="{{ drug_url(dossier.drug) }}">{{ dossier.drug }}</a> <span aria-hidden="true">/</span>
   <span aria-current="page">dossier #{{ dossier.id }}</span>
 </nav>
 
@@ -36,9 +36,9 @@
     {% if dossier.signal_id %}&middot; signal #{{ dossier.signal_id }}{% endif %}
   </p>
   <h1 class="ds-page-header__title">
-    <a href="/drugs/{{ dossier.drug }}">{{ dossier.drug }}</a>
+    <a href="{{ drug_url(dossier.drug) }}">{{ dossier.drug }}</a>
     <span aria-hidden="true">/</span>
-    <a href="/events/{{ dossier.event }}">{{ dossier.event }}</a>
+    <a href="{{ event_url(dossier.event) }}">{{ dossier.event }}</a>
   </h1>
   <p class="ds-page-header__standfirst">
     This is the dossier the verification engine produced for this pair,
@@ -100,8 +100,8 @@
     <div class="ds-scorecard__card{{ ' ds-scorecard__card--fail' if retrieval_failed }}">
       <span class="ds-scorecard__label">FDA label retrieval</span>
       <strong class="ds-scorecard__value">
-        {{ chunk_count }} {{ 'chunk' if chunk_count == 1 else 'chunks' }}{% if section_count %}
-        &middot; {{ section_count }} {{ 'section' if section_count == 1 else 'sections' }}{% endif %}
+        {{ chunk_count }} {{ plural(chunk_count, 'chunk') }}{% if section_count %}
+        &middot; {{ section_count }} {{ plural(section_count, 'section') }}{% endif %}
       </strong>
       <span class="ds-scorecard__sub">
         {%- if e.label_corpus == 'absent' %}No FDA label ingested for this drug
@@ -117,7 +117,7 @@
         {%- elif cit.passed %}100% verbatim match
         {%- else %}Citation mismatch{% endif -%}
       </strong>
-      <span class="ds-scorecard__sub">{{ citations|length }} direct label {{ 'quote' if citations|length == 1 else 'quotes' }}</span>
+      <span class="ds-scorecard__sub">{{ citations|length }} direct label {{ plural(citations|length, 'quote') }}</span>
     </div>
 
     <div class="ds-scorecard__card{{ ' ds-scorecard__card--fail' if guard_failed }}">

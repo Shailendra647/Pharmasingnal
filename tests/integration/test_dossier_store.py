@@ -15,7 +15,6 @@ from app.config import settings
 from app.rag.spl_parser import DocChunk
 from app.repositories import doc_repository
 from app.services.investigation_service import InvestigationService
-from tests.conftest import require_database
 
 DRUG = "DOSSIERTESTDRUG"
 EVENT = "RHABDOMYOLYSIS"

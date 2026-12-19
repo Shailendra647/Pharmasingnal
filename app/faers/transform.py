@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from app.faers import normalize as nz
+from app.faers.columns import OUTC_CODES
 from app.faers.parse import ParsedFile
 from app.faers.validate import ValidationResult, validate_file
 
@@ -36,6 +37,9 @@ class TransformStats:
     event_rows_orphan: int = 0     # event rows whose primaryid not in accepted demo
     duplicate_drug_rows: int = 0   # same (primaryid, drug_seq/name) seen twice
     duplicate_event_rows: int = 0  # same (primaryid, pt) seen twice
+    outcomes_normalized: int = 0   # OUTC rows attached to an accepted case
+    outcome_rows_orphan: int = 0   # OUTC rows whose primaryid not in accepted demo
+    outcome_rows_unknown_code: int = 0  # OUTC rows with a code OUTC_CODES lacks
 
     def as_dict(self) -> dict:
         return {
@@ -53,6 +57,9 @@ class TransformStats:
             "event_rows_orphan": self.event_rows_orphan,
             "duplicate_drug_rows": self.duplicate_drug_rows,
             "duplicate_event_rows": self.duplicate_event_rows,
+            "outcomes_normalized": self.outcomes_normalized,
+            "outcome_rows_orphan": self.outcome_rows_orphan,
+            "outcome_rows_unknown_code": self.outcome_rows_unknown_code,
         }
 
 
@@ -181,4 +188,38 @@ def transform_quarter(parsed: dict[str, ParsedFile]) -> tuple[dict[str, list[tup
         stats.events_normalized += 1
         events.append((primaryid, pid_to_caseid[primaryid], term))
 
-    return {"cases": cases, "case_drugs": drugs, "case_events": events}, stats
+    # ---------------- outcomes ----------------
+    # OUTC is optional: a quarter or a fixture set without the file simply has
+    # no outcome rows, and the serious-outcome counts read as "not loaded"
+    # rather than as zero. The FAERS code itself is kept verbatim; the
+    # repository filters the DE/LT/HO codes it reports.
+    outcomes: list[tuple] = []
+    outc = parsed.get("outc")
+    if outc is not None:
+        om = outc.field_map
+        o = _columns(outc.frame, om, ["primaryid", "outc_cod"])
+        seen_outcomes: set[tuple[str, str]] = set()
+        for i in range(len(outc.frame)):
+            primaryid = o["primaryid"][i].strip() if o["primaryid"] else ""
+            if primaryid not in valid_primaryids:
+                stats.outcome_rows_orphan += 1
+                continue
+            code = (o["outc_cod"][i] if o["outc_cod"] else "").strip().upper()
+            if not code:
+                continue
+            if code not in OUTC_CODES:
+                # A code outside the published vocabulary means a changed or
+                # corrupt file. Counted, not stored, so the quality report
+                # shows it instead of the drug page reporting an outcome that
+                # no reader can interpret.
+                stats.outcome_rows_unknown_code += 1
+                continue
+            key = (primaryid, code)
+            if key in seen_outcomes:
+                continue
+            seen_outcomes.add(key)
+            stats.outcomes_normalized += 1
+            outcomes.append((primaryid, pid_to_caseid[primaryid], code))
+
+    return {"cases": cases, "case_drugs": drugs, "case_events": events,
+            "outcomes": outcomes}, stats

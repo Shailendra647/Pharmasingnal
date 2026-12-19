@@ -48,6 +48,14 @@ OUTC = {
     "outc_cod": ("OUTC_COD",),
 }
 
+# The codes the OUTC file uses. DE/LT/HO are the serious outcomes the drug and
+# event pages report; DS (disability), CA (congenital anomaly), RI (required
+# intervention) and OT (other) are loaded and kept, but not counted as serious
+# there. A code outside this set is a changed or corrupt file, so the transform
+# counts it instead of storing an unknown outcome.
+SERIOUS_OUTCOME_CODES = ("DE", "LT", "HO")
+OUTC_CODES = SERIOUS_OUTCOME_CODES + ("DS", "CA", "RI", "OT")
+
 # Logical field -> (dataset, list of physical names), used by validation.
 REQUIRED_COLUMNS = {
     "demo": ("primaryid", "caseid"),

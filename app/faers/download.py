@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-from app.faers.parse import DATASET_PREFIXES, normalize_quarter
+from app.faers.parse import normalize_quarter
 from app.faers.provenance import sha256_file
 
 # Current FIS export pattern (verified 2026-10), with the legacy pattern kept
@@ -49,7 +49,7 @@ def archive_url(quarter: str, pattern: int = 0) -> str:
 def download_quarter(
     quarter: str,
     raw_root: Path,
-    datasets: tuple[str, ...] = ("demo", "drug", "reac"),
+    datasets: tuple[str, ...] = ("demo", "drug", "reac", "outc"),
     force: bool = False,
     session: requests.Session | None = None,
     timeout: int = 120,

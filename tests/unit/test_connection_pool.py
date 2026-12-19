@@ -12,7 +12,6 @@ from app.repositories.pool import (
     PooledConnectionWrapper,
     close_all_pools,
     connection_context,
-    get_pool,
     get_pooled_connection,
     statement_timeout_option,
 )

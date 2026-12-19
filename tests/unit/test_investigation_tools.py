@@ -4,7 +4,6 @@ from __future__ import annotations
 import pytest
 
 from app.tools.label_tool import (
-    FALLBACK_SECTIONS,
     SECTION_WEIGHTS,
     _score_chunk,
     _tokenize,

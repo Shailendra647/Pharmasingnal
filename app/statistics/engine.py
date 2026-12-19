@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 
 from psycopg2.extras import execute_batch
 
+from app.faers.columns import SERIOUS_OUTCOME_CODES
 from app.statistics.disproportionality import Table2x2, compute
 
 # Modern FAERS role codes + legacy AERS codes for primary suspect (spec §11)
@@ -125,6 +126,21 @@ def compute_signals(
             "SELECT drug, event, sum(a_q)::bigint AS a "
             "FROM stg_pair_q GROUP BY 1, 2 HAVING sum(a_q) >= %s",
             (min_cases,))
+
+        # Serious-outcome counts (DE/LT/HO) per pair, for precomputed share.
+        try:
+            run("DROP TABLE IF EXISTS stg_serious_pair")
+            run("""CREATE UNLOGGED TABLE stg_serious_pair AS
+                SELECT d.drug, e.event,
+                       count(DISTINCT d.primaryid)::bigint AS serious_n
+                FROM stg_drug d
+                JOIN stg_event e ON e.primaryid = d.primaryid
+                JOIN outcomes o ON o.primaryid = d.primaryid
+                WHERE o.outcome_code = ANY(%s)
+                GROUP BY 1, 2""", (list(SERIOUS_OUTCOME_CODES),))
+        except Exception:
+            run("DROP TABLE IF EXISTS stg_serious_pair")
+            run("CREATE UNLOGGED TABLE stg_serious_pair (drug TEXT, event TEXT, serious_n BIGINT)")
         run("CREATE UNLOGGED TABLE stg_drug_n AS "
             "SELECT drug, count(*)::bigint AS n FROM stg_drug GROUP BY 1")
         run("CREATE UNLOGGED TABLE stg_event_n AS "
@@ -144,6 +160,14 @@ def compute_signals(
         """)
         pair_rows = cur.fetchall()
         pairs_considered = len(pair_rows)
+
+        serious_map: dict[tuple[str, str], int] = {}
+        try:
+            run("SELECT drug, event, serious_n FROM stg_serious_pair")
+            for drug, event, n in cur.fetchall():
+                serious_map[(drug, event)] = int(n or 0)
+        except Exception:
+            pass
 
         # Quarterly counts for those pairs (for persistence + trend rows)
         quarterly: dict[tuple[str, str], list[tuple[str, int]]] = {}
@@ -169,6 +193,9 @@ def compute_signals(
             quarters_observed = sum(1 for _, qa in qrows if qa >= 1)
             quarters_screening = sum(1 for _, qa in qrows if qa >= min_cases)
 
+            serious_n = serious_map.get((drug, event), 0)
+            serious_share = (serious_n / a) if a else None
+
             score = {
                 "drug": drug, "event": event, "period": "all",
                 "a": a, "b": b, "c": c, "d": d, "case_count": a,
@@ -184,6 +211,7 @@ def compute_signals(
                 "background_n": background_n,
                 "drug_case_count": drug_n, "event_case_count": event_n,
                 "primary_suspect_mode": primary_suspect_only,
+                "serious_outcome_share": serious_share,
             }
             scores.append(score)
             for quarter, a_q in qrows:
@@ -212,7 +240,8 @@ def compute_signals(
                 chi_square, primary_suspect_mode,
                 prr_screen, ror_screen, insufficient, continuity_corrected,
                 quarters_observed, quarters_screening,
-                background_n, drug_case_count, event_case_count
+                background_n, drug_case_count, event_case_count,
+                serious_outcome_share
             ) VALUES (
                 %(drug)s, %(event)s, %(period)s, %(a)s, %(b)s, %(c)s, %(d)s,
                 %(case_count)s, %(prr)s, %(prr_lower)s, %(prr_upper)s,
@@ -220,7 +249,8 @@ def compute_signals(
                 %(primary_suspect_mode)s, %(prr_screen)s, %(ror_screen)s,
                 %(insufficient)s, %(continuity_corrected)s,
                 %(quarters_observed)s, %(quarters_screening)s,
-                %(background_n)s, %(drug_case_count)s, %(event_case_count)s
+                %(background_n)s, %(drug_case_count)s, %(event_case_count)s,
+                %(serious_outcome_share)s
             )
             ON CONFLICT (drug, event, period, primary_suspect_mode) DO UPDATE SET
                 a = EXCLUDED.a, b = EXCLUDED.b, c = EXCLUDED.c, d = EXCLUDED.d,
@@ -239,6 +269,7 @@ def compute_signals(
                 background_n = EXCLUDED.background_n,
                 drug_case_count = EXCLUDED.drug_case_count,
                 event_case_count = EXCLUDED.event_case_count,
+                serious_outcome_share = EXCLUDED.serious_outcome_share,
                 created_at = now()
         """
         for i in range(0, len(scores), 2000):
@@ -259,8 +290,8 @@ def compute_signals(
                           quarterly_scores[i:i + 2000], page_size=2000)
 
         # cleanup staging
-        for t in ("stg_pair_q", "stg_pair_all", "stg_drug_n", "stg_event_n",
-                  "stg_drug", "stg_event", "stg_cur"):
+        for t in ("stg_serious_pair", "stg_pair_q", "stg_pair_all", "stg_drug_n",
+                  "stg_event_n", "stg_drug", "stg_event", "stg_cur"):
             run(f"DROP TABLE IF EXISTS {t}")
         conn.commit()
     except Exception:

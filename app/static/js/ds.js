@@ -138,10 +138,65 @@
     }
   }
 
+  /* Tables that scroll sideways need to be reachable and to look scrollable.
+     Below 768 px the action column sat off-screen with no affordance and no
+     keyboard route to it: a mouse could drag the wrapper, a keyboard could
+     not. A wrapper that overflows becomes a named, focusable region with a
+     right-edge shadow; one that fits keeps none of that, so no reader is told
+     about a scroll region that cannot scroll. Recomputing every wrapper is
+     idempotent, which is what makes it safe to call on resize and whenever a
+     chart adds its "view as table" block. */
+  function markScrollableTables() {
+    Array.prototype.forEach.call(
+      document.querySelectorAll(".ds-table-wrap"),
+      function (wrap) {
+        var scrollable = wrap.scrollWidth > wrap.clientWidth + 1;
+        if (!scrollable) {
+          wrap.removeAttribute("data-scrollable");
+          wrap.removeAttribute("role");
+          wrap.removeAttribute("tabindex");
+          wrap.removeAttribute("aria-label");
+          return;
+        }
+        wrap.setAttribute("data-scrollable", "true");
+        var caption = wrap.querySelector("table caption");
+        var name = caption && caption.textContent.replace(/\s+/g, " ").trim();
+        wrap.setAttribute("role", "region");
+        wrap.setAttribute("tabindex", "0");
+        wrap.setAttribute("aria-label", name || "Table, scrolls sideways");
+      }
+    );
+  }
+
+  /* Cards that open a page on click. This used to be an inline onclick, which
+     the Content-Security-Policy now refuses; a real link inside the card still
+     wins so a click on the drug name is not intercepted. */
+  function initCardLinks() {
+    Array.prototype.forEach.call(
+      document.querySelectorAll("[data-card-href]"),
+      function (card) {
+        card.addEventListener("click", function (event) {
+          if (event.target.closest("a, button, input, select, textarea")) return;
+          window.location.href = card.getAttribute("data-card-href");
+        });
+      }
+    );
+  }
+
   window.DS = window.DS || {};
   window.DS.ui = {
     init: function () {
       initReveal();
+      initCardLinks();
+      markScrollableTables();
+      window.addEventListener("resize", markScrollableTables);
+      // Charts add their "view as table" wrappers after load, so watch for
+      // them rather than assuming every table exists at DOMContentLoaded.
+      // Only childList is observed, so setting attributes here never re-fires.
+      new MutationObserver(markScrollableTables).observe(
+        document.getElementById("main") || document.body,
+        { childList: true, subtree: true }
+      );
     },
     closeDefinitions: function () {
       closeAll(null);

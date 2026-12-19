@@ -26,7 +26,14 @@
 </header>
 
 {% set audit = dq.audit if (dq and dq.audit) else none %}
-{% if audit %}
+{% if loading %}
+<div class="ds-state" id="dq-loading">
+  <p class="ds-state__kicker">Computing Audit</p>
+  <p class="ds-state__title">Measuring the live database &hellip;</p>
+  <p class="ds-state__body">The audit scans the full corpus (cases, drugs, events, signals). This happens once per corpus; the result is cached for 5 minutes and survives restarts.</p>
+  <div class="ds-loading-bar" role="progressbar" aria-label="Loading"><span></span></div>
+</div>
+{% elif audit %}
 {% set failing = audit.invariants | rejectattr("ok") | list %}
 
 <!-- Ingest Run Metadata + computed verdict -->
@@ -51,7 +58,7 @@
       {% endif %}
     </div>
     <div class="ds-dossier__headline">
-      <h2 style="font-family:var(--font-serif); font-size:1.35rem; margin:0 0 0.35rem;">
+      <h2 class="ds-h2--serif">
         Run #{{ audit.run.run_id if audit.run.run_id is not none else "&mdash;"|safe }} &bull; Quarters: {{ audit.run.quarters|join(', ') }}
       </h2>
       <p class="ds-meta">
@@ -205,7 +212,7 @@
       <caption>Ground truth invariant verification checks</caption>
       <thead>
         <tr>
-          <th scope="col" style="width:3rem;">Check</th>
+          <th scope="col" class="ds-col--narrow">Check</th>
           <th scope="col">Invariant Name</th>
           <th scope="col" class="num">Measured</th>
           <th scope="col" class="num">Expected</th>
@@ -223,7 +230,7 @@
           </td>
           <td>
             <strong>{{ inv.label }}</strong>
-            <span class="ds-meta" style="margin:0; font-family:var(--font-mono);">({{ inv.key }})</span>
+            <span class="ds-meta ds-meta--mono ds-meta--flush">({{ inv.key }})</span>
           </td>
           <td class="num">{{ "{:,}".format(inv.measured) if inv.measured is number else inv.measured }}</td>
           <td class="num">{{ "{:,}".format(inv.expected) if inv.expected is number else inv.expected }}</td>
@@ -290,4 +297,7 @@
   <p class="ds-state__body">Run the ingestion pipeline to generate the first measured quality audit report.</p>
 </div>
 {% endif %}
+{% endblock %}
+{% block scripts_extra %}
+<script src="{{ asset_url('js/ds-data-quality.js') }}"></script>
 {% endblock %}

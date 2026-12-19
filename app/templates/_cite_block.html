@@ -19,12 +19,12 @@
   {% endif %}
   <dt>Corpus release</dt>
   <dd class="ds-mono">{{ citation.corpus_release }}</dd>
-  <dt>Archive SHA-256 <span class="ds-meta" style="margin:0;">(recorded for {{ citation.archive_coverage }} quarters)</span></dt>
+  <dt>Archive SHA-256{% if citation.archives %} <span class="ds-meta ds-meta--flush">({{ citation.archive_coverage }} {{ plural(citation.archive_coverage, 'quarter') }} recorded)</span>{% endif %}</dt>
   <dd class="ds-mono ds-provenance__hash">
     {% if citation.archives %}
       {% for archive in citation.archives %}<span>{{ archive.quarter }} {{ archive.sha256 }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}
     {% else %}
-      not recorded
+      not recorded — this corpus was not loaded from an archive hash
     {% endif %}
   </dd>
   {% if citation.archive_digest %}

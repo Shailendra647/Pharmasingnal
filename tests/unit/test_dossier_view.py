@@ -14,7 +14,7 @@ def test_the_summary_renders_headings_bullets_and_bold():
     html = str(summary_html("# Report\n## 1. Evidence\n- **PRR:** 9.18\nPlain line"))
     # The page already has its own H1.
     assert "# Report" not in html
-    assert "<h4>1. Evidence</h4>" in html
+    assert "<h3>1. Evidence</h3>" in html
     assert '<ul class="ds-dossier-list">' in html
     assert "<li><strong>PRR:</strong> 9.18</li>" in html
     assert "<p>Plain line</p>" in html

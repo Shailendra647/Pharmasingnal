@@ -21,7 +21,7 @@
   <div class="ds-meta">
     <span class="ds-meta__item">{{ report.quarters.previous }} &rarr; {{ report.quarters.latest }}</span>
     <span class="ds-meta__item">all suspect drugs</span>
-    <span class="ds-meta__item">{{ report.candidates|number_format }} {{ 'pair met' if report.candidates == 1 else 'pairs met' }} the case floor in either quarter</span>
+    <span class="ds-meta__item">{{ report.candidates|number_format }} {{ plural(report.candidates, 'pair met', 'pairs met') }} the case floor in either quarter</span>
     {% if report.refresh %}
     <span class="ds-meta__item">
       Last refresh job: {{ report.refresh.quarter }} &middot; {{ report.refresh.status }}
@@ -97,8 +97,8 @@
       <tbody>
         {% for row in report.screening_changes %}
         <tr>
-          <td><a href="/drugs/{{ row.drug }}">{{ row.drug }}</a></td>
-          <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+          <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
           <td>
             <span class="ds-verdict ds-verdict--{{ 'consistent' if row.change == 'appeared' else 'review' }}">
               <span class="ds-verdict__label">{{ row.change_label }}</span>
@@ -148,8 +148,8 @@
       <tbody>
         {% for row in report.verdict_moves %}
         <tr>
-          <td><a href="/drugs/{{ row.drug }}">{{ row.drug }}</a></td>
-          <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+          <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
           <td>
             <span class="ds-verdict ds-verdict--{{ row.previous.modifier }}">
               <span class="ds-verdict__label">{{ row.previous.label }}</span>
@@ -203,8 +203,8 @@
       <tbody>
         {% for row in report.dossier_changes %}
         <tr>
-          <td><a href="/drugs/{{ row.drug }}">{{ row.drug }}</a></td>
-          <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+          <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
           <td>{{ row.mode_label }}</td>
           <td>
             {% if row.label_changed %}label corpus{% if row.figures_changed %} and figures{% endif %}

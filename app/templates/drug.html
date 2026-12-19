@@ -25,9 +25,11 @@
   <p class="ds-eyebrow">Substance profile &middot; normalized FAERS drug term</p>
   <h1 class="ds-page-header__title">{{ profile.drug }}</h1>
   <p class="ds-page-header__standfirst">
-    {{ profile.total_cases|number_format }} reports name this drug as a suspect;
-    {{ ps_cases|number_format }} name it as the primary suspect.
-    {{ profile.screened_signals_count|number_format }} of its reactions pass screening
+    {{ profile.total_cases|number_format }} {{ plural(profile.total_cases, 'report') }}
+    {{ plural(profile.total_cases, 'names', 'name') }} this drug as a suspect;
+    {{ ps_cases|number_format }} {{ plural(ps_cases, 'names', 'name') }} it as the primary suspect.
+    {{ profile.screened_signals_count|number_format }} of its {{ plural(profile.screened_signals_count, 'reaction') }}
+    {{ plural(profile.screened_signals_count, 'passes', 'pass') }} screening
     against the full background.
   </p>
   <div class="ds-meta">
@@ -40,7 +42,7 @@
 <section class="ds-volume" aria-labelledby="volume-title">
   <div>
     <h2 id="volume-title">Reports per quarter</h2>
-    <p class="ds-note" style="margin-top: var(--s-2); max-width: 46ch;">
+    <p class="ds-note ds-note--narrow u-mt-2">
       Volume matters more than totals: a single quarter's submission burst can carry a
       pair's pooled PRR on its own. Drawn from the drug's current reports, not from the
       signals table.
@@ -49,6 +51,20 @@
   <div class="ds-chart ds-volume__chart" id="drug-volume"
        data-points='{{ volume|tojson }}'
        data-quarters='{{ corpus.quarters|tojson }}'></div>
+</section>
+
+<section class="ds-section" aria-labelledby="serious-outcomes-title">
+  <h2 id="serious-outcomes-title">Serious outcomes</h2>
+  <p class="ds-prose">
+    Among the reports naming {{ profile.drug }} as a suspect drug, the FAERS
+    outcomes recorded (death, life-threatening, hospitalisation). Counts are
+    distinct reports; a report may carry more than one.
+  </p>
+  <div class="ds-meta u-mt-2">
+    <span class="ds-meta__item">Death (DE): {{ profile.get('death_count', 0)|number_format }}</span>
+    <span class="ds-meta__item">Life-threatening (LT): {{ profile.get('life_threatening_count', 0)|number_format }}</span>
+    <span class="ds-meta__item">Hospitalisation (HO): {{ profile.get('hospitalisation_count', 0)|number_format }}</span>
+  </div>
 </section>
 
 <section class="ds-section" aria-labelledby="reactions-title">
@@ -95,7 +111,7 @@
     </div>
   </form>
 
-  <p class="ds-meta" style="margin-top: var(--s-3);">
+  <p class="ds-meta u-mt-3">
     Showing
     {% if reactions.total %}
       {{ ((reactions.page - 1) * reactions.page_size + 1)|number_format }}–{{ ([reactions.page * reactions.page_size, reactions.total]|min)|number_format }}
@@ -139,7 +155,7 @@
         {% for row in reactions.rows %}
         <tr>
           <td>
-            <a href="/events/{{ row.event }}">{{ row.event }}</a>
+            <a href="{{ event_url(row.event) }}">{{ row.event }}</a>
           </td>
           <td class="num">{{ row.a|number_format }}</td>
           <td class="num">
@@ -174,7 +190,7 @@
     </span>
   </nav>
   {% else %}
-  <div class="ds-state" style="margin-top: var(--s-5);">
+  <div class="ds-state u-mt-5">
     <p class="ds-state__kicker">No screened reactions</p>
     <p class="ds-state__title">Nothing passes this filter</p>
     <p class="ds-state__body">

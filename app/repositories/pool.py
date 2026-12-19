@@ -49,6 +49,11 @@ def _env_int(name: str, default: int) -> int:
 #   narrower filter rather than holding a pool connection for a minute.
 DEFAULT_STATEMENT_TIMEOUT_MS = _env_int("DB_STATEMENT_TIMEOUT_MS", 60_000)
 LIST_STATEMENT_TIMEOUT_MS = _env_int("DB_LIST_STATEMENT_TIMEOUT_MS", 5_000)
+# Autocomplete fires on every keystroke and matches '%term%' across a corpus of
+# millions of drug and reaction rows. A trigram index (migration 013) serves it
+# when pg_trgm is installed; this budget is the backstop for the corpus it is
+# not, and answers a 503 instead of holding a worker for the whole scan.
+SEARCH_STATEMENT_TIMEOUT_MS = _env_int("DB_SEARCH_STATEMENT_TIMEOUT_MS", 2_000)
 
 
 def statement_timeout_option() -> str:

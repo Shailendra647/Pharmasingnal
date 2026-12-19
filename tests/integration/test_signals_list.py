@@ -15,7 +15,6 @@ import pytest
 
 from app.api import create_app
 from app.repositories import signal_repository as repo
-from app.config import settings
 
 DRUG = "ZZLSTDRUG"
 

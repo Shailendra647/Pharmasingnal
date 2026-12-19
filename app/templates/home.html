@@ -7,8 +7,8 @@
 <section class="ds-hero" aria-labelledby="home-title">
   <p class="ds-eyebrow">
     {% if corpus.quarter_first %}FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }} &middot;{% else %}No corpus loaded &middot;{% endif %}
-    {{ corpus.cases_current|number_format }} report{{ '' if corpus.cases_current == 1 else 's' }} &middot;
-    {{ corpus.screened_pairs|number_format }} screened pair{{ '' if corpus.screened_pairs == 1 else 's' }}
+    {{ corpus.cases_current|number_format }} {{ plural(corpus.cases_current, 'report') }} &middot;
+    {{ corpus.screened_pairs|number_format }} screened {{ plural(corpus.screened_pairs, 'pair') }}
   </p>
   <h1 class="ds-hero__title" id="home-title">
     What is being reported about a drug &mdash; and what should make you doubt it?
@@ -34,7 +34,7 @@
           type="text"
           autocomplete="off"
           spellcheck="false"
-          placeholder="Start typing a drug name, e.g. DUPIXENT"
+          placeholder="Start typing a drug name{% if featured.examples.drugs %}, e.g. {{ featured.examples.drugs[0].name }}{% endif %}"
           role="combobox"
           aria-expanded="false"
           aria-autocomplete="list"
@@ -48,30 +48,36 @@
       Suggestions come from the normalized vocabulary in the database. Arrow keys move,
       Enter opens, Escape closes.
     </p>
-    {% if corpus.cases_current %}
-    {# Only offer example links once there are reports behind them: before a
-       corpus is loaded every /drugs and /events URL is a 404. #}
+    {% if corpus.cases_current and (featured.examples.drugs or featured.examples.events) %}
+    {# Examples are read from the loaded corpus, never written into the
+       template: a chip is a promise that the page behind it exists. #}
     <p class="ds-chips">
       Try
-      <a href="/drugs/DAPAGLIFLOZIN">DAPAGLIFLOZIN</a>
-      <a href="/drugs/DEPO-PROVERA">DEPO-PROVERA</a>
-      <a href="/drugs/ORGOVYX">ORGOVYX</a>
-      <a href="/events/MENINGIOMA">MENINGIOMA</a>
+      {% for drug in featured.examples.drugs %}<a href="{{ drug_url(drug.name) }}">{{ drug.name }}</a>{% endfor %}
+      {% for event in featured.examples.events %}<a href="{{ event_url(event.name) }}">{{ event.name }}</a>{% endfor %}
     </p>
     {% endif %}
   </div>
 </section>
 
-{% if corpus.cases_current %}
+{% if featured.case_files_shown %}
 <section class="ds-section" aria-labelledby="case-files">
-  <h2 id="case-files">Four case files</h2>
+  <h2 id="case-files">{{ 'Four case files' if featured.case_files_shown == 4 else 'Case files' }}</h2>
   <p class="ds-prose">
     All four pairs screen positive. What separates them is what the checks found next:
     a reporting artifact, a labelled risk whose magnitude is publicity, a confounded
     pair, and an effect that holds up.
   </p>
+  {% if featured.case_files_shown < 4 %}
+  <p class="ds-note">
+    This corpus holds {{ featured.case_files_shown }} of the four case files. A case
+    file is listed only while its reports are loaded, so nothing on this page links
+    to a pair the data cannot answer.
+  </p>
+  {% endif %}
 
   <ol class="ds-casefiles">
+    {% if 'DAPAGLIFLOZIN' in featured.drugs and 'DEATH' in featured.events %}
     <li class="ds-casefile">
       <p class="ds-casefile__index">Case file 01</p>
       <h3 class="ds-casefile__title">
@@ -90,7 +96,9 @@
         The pooled PRR of 5.17 is that burst, averaged over everything.
       </p>
     </li>
+    {% endif %}
 
+    {% if 'DEPO-PROVERA' in featured.drugs and 'MENINGIOMA' in featured.events %}
     <li class="ds-casefile">
       <p class="ds-casefile__index">Case file 02</p>
       <h3 class="ds-casefile__title">
@@ -109,7 +117,9 @@
         litigation publicity spread. A PRR of 2,428 is notoriety as much as occurrence.
       </p>
     </li>
+    {% endif %}
 
+    {% if 'DUPIXENT' in featured.drugs and 'CONDITION AGGRAVATED' in featured.events %}
     <li class="ds-casefile">
       <p class="ds-casefile__index">Case file 03</p>
       <h3 class="ds-casefile__title">
@@ -129,7 +139,9 @@
         than class pharmacology.
       </p>
     </li>
+    {% endif %}
 
+    {% if 'ORGOVYX' in featured.drugs and 'FATIGUE' in featured.events %}
     <li class="ds-casefile">
       <p class="ds-casefile__index">Case file 04</p>
       <h3 class="ds-casefile__title">
@@ -148,6 +160,7 @@
         class range, so part of the magnitude is compositional.
       </p>
     </li>
+    {% endif %}
   </ol>
 </section>
 {% endif %}

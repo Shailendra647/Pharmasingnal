@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from unittest.mock import patch
+from urllib.parse import unquote
 
 import psycopg2
 import pytest
@@ -133,15 +134,77 @@ def test_home_asks_the_question_and_reads_live_facts(client, test_db_url):
         assert refreshed.strftime("%d %B %Y") in html
 
 
-def test_home_has_search_and_four_case_files(client):
-    """With a corpus loaded, home keeps its editorial case files and chips."""
+def test_home_links_only_to_drugs_and_reactions_this_corpus_holds(
+        client, test_db_url):
+    """A case file and a chip are promises that the page behind them exists.
+
+    The editorial copy is written for the full FAERS corpus, and the loaded
+    fixture does not hold those pairs, so the template must gate each one on a
+    presence query. This asserts the property directly — every /drugs and
+    /events link on the landing page resolves — rather than a link count, so a
+    corpus that holds some of the four is covered too.
+    """
     html = _html(client, "/")
+    drugs = {row[0] for row in _sql(
+        test_db_url,
+        "SELECT DISTINCT cd.drug_normalized FROM case_drugs cd "
+        "JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current")}
+    # Examples are drawn from the scored pairs (the same source the command
+    # palette searches), so that is the vocabulary a chip may name.
+    scored = {row[0] for row in _sql(
+        test_db_url,
+        "SELECT DISTINCT event FROM signal_scores "
+        "WHERE period = 'all' AND NOT primary_suspect_mode")}
+
+    drug_links = {unquote(link) for link in
+                  re.findall(r'href="/drugs/([^"?#]+)"', html)}
+    event_links = {unquote(link) for link in
+                   re.findall(r'href="/events/([^"?#]+)"', html)}
+    assert drug_links, "the fixture holds drugs, so at least one example is due"
+    assert drug_links <= drugs, drug_links - drugs
+    assert event_links <= scored, event_links - scored
+    # The four hard-coded case-file drugs are absent from this corpus, so no
+    # link to one may be rendered.
+    for drug, _ in (("DAPAGLIFLOZIN", "DEATH"),
+                    ("DEPO-PROVERA", "MENINGIOMA"),
+                    ("DUPIXENT", "CONDITION AGGRAVATED"),
+                    ("ORGOVYX", "FATIGUE")):
+        if drug not in drugs:
+            assert f'href="/drugs/{drug}"' not in html, drug
+
     assert 'role="search"' in html and 'role="combobox"' in html
-    assert html.count('class="ds-casefile"') == 4
-    for pair in ("DAPAGLIFLOZIN", "DEPO-PROVERA", "DUPIXENT", "ORGOVYX"):
-        assert f'href="/drugs/{pair}"' in html
     assert 'class="ds-chips"' in html
     assert "How to read this" in html
+
+
+def test_home_shows_a_case_file_only_when_its_pair_is_loaded(client):
+    """One loaded pair renders one case file, under the singular heading."""
+    corpus = {
+        "cases_current": 1,
+        "quarters": ["2024q1"],
+        "quarter_first": "2024q1",
+        "quarter_last": "2024q1",
+        "refreshed_at": None,
+        "pairs": 1,
+        "screened_pairs": 1,
+        "screened_pairs_either": 1,
+    }
+    featured = {
+        "drugs": ["DAPAGLIFLOZIN"],
+        "events": ["DEATH"],
+        "examples": {"drugs": [], "events": []},
+        "case_files_shown": 1,
+    }
+    with patch("app.api._signal_service") as factory:
+        factory.return_value.get_corpus_facts.return_value = corpus
+        factory.return_value.get_featured_presence.return_value = featured
+        html = _html(client, "/")
+
+    assert html.count('class="ds-casefile"') == 1
+    assert 'href="/drugs/DAPAGLIFLOZIN"' in html
+    assert ">Case files</h2>" in html, "the heading must not claim four"
+    assert "Four case files" not in html
+    assert "holds 1 of the four case files" in html
 
 
 def test_home_counts_a_single_report_in_the_singular(client):
@@ -203,6 +266,120 @@ def test_home_makes_no_remote_requests(client):
     assert re.findall(r'(?:src|href)="(https?://[^"]+)"', html) == []
 
 
+def test_featured_examples_still_rank_by_max_cases_per_name(test_db_url):
+    """The chips answer the same as the GROUP BY they replaced.
+
+    The landing page used to aggregate every scored pair twice on each view
+    (measured 1.36 s of the 2.36 s its four queries cost at 2 M pairs) to get
+    the top names by MAX(a). It now reads the same ranking off the
+    (period, primary_suspect_mode, a DESC) index with a recursive walk, so
+    this test pins the answer to the aggregate: same names, same case counts,
+    same tie-break on the name.
+    """
+    from app.repositories import signal_repository as repo
+    from app.statistics.confounding import NON_ADVERSE_EVENT_TERMS
+
+    conn = psycopg2.connect(test_db_url)
+    try:
+        presence = repo.featured_presence(conn, [DRUG], ["ZZ NAUSEA"])
+    finally:
+        conn.close()
+
+    expected_drugs = [
+        {"name": name, "cases": int(cases)} for name, cases in _sql(
+            test_db_url,
+            """
+            SELECT drug, MAX(a) AS cases
+            FROM signal_scores
+            WHERE period = 'all' AND NOT primary_suspect_mode
+            GROUP BY 1
+            ORDER BY cases DESC, 1
+            LIMIT 3
+            """,
+        )
+    ]
+    expected_events = [
+        {"name": name, "cases": int(cases)} for name, cases in _sql(
+            test_db_url,
+            """
+            SELECT event, MAX(a) AS cases
+            FROM signal_scores
+            WHERE period = 'all' AND NOT primary_suspect_mode
+              AND event <> ALL(%s)
+            GROUP BY 1
+            ORDER BY cases DESC, 1
+            LIMIT 3
+            """,
+            (sorted(NON_ADVERSE_EVENT_TERMS),),
+        )
+    ]
+    assert presence["examples"]["drugs"] == expected_drugs
+    assert presence["examples"]["events"] == expected_events
+
+
+def test_featured_presence_answers_what_the_case_tables_hold(test_db_url):
+    """A name is offered only when a current case mentions it.
+
+    Presence is an EXISTS per name rather than a DISTINCT over every case that
+    mentions it (the DISTINCT read 200k+ rows for DEATH at corpus scale to
+    answer a yes/no question). Both forms must agree: present, absent, and the
+    known name that only exists in this fixture.
+    """
+    from app.repositories import signal_repository as repo
+
+    # A case with one drug and one reaction, so both probes have something to
+    # find and something to leave out.
+    _sql(test_db_url,
+         "INSERT INTO cases (primaryid, case_id, source_quarter, is_current) "
+         "VALUES ('ZZP1', 'ZZC1', '2024q1', TRUE) ON CONFLICT DO NOTHING")
+    _sql(test_db_url,
+         "INSERT INTO case_drugs (primaryid, case_id, drug_seq, drug_normalized, role) "
+         "VALUES ('ZZP1', 'ZZC1', '1', %s, 'PS') ON CONFLICT DO NOTHING",
+         (DRUG,))
+    _sql(test_db_url,
+         "INSERT INTO case_events (primaryid, case_id, event_term) "
+         "VALUES ('ZZP1', 'ZZC1', 'ZZ NAUSEA') ON CONFLICT DO NOTHING")
+    try:
+        conn = psycopg2.connect(test_db_url)
+        try:
+            presence = repo.featured_presence(
+                conn, [DRUG, "NOT IN THIS CORPUS"],
+                ["ZZ NAUSEA", "ZZ NOT A REACTION"])
+        finally:
+            conn.close()
+
+        assert presence["drugs"] == [DRUG]
+        assert presence["events"] == ["ZZ NAUSEA"]
+        assert presence["drugs"] == sorted(
+            row[0] for row in _sql(
+                test_db_url,
+                """
+                SELECT DISTINCT cd.drug_normalized
+                FROM case_drugs cd
+                JOIN cases c ON c.primaryid = cd.primaryid AND c.is_current
+                WHERE cd.drug_normalized = ANY(%s)
+                """,
+                ([DRUG, "NOT IN THIS CORPUS"],),
+            )
+        )
+        assert presence["events"] == sorted(
+            row[0] for row in _sql(
+                test_db_url,
+                """
+                SELECT DISTINCT ce.event_term
+                FROM case_events ce
+                JOIN cases c ON c.primaryid = ce.primaryid AND c.is_current
+                WHERE ce.event_term = ANY(%s)
+                """,
+                (["ZZ NAUSEA", "ZZ NOT A REACTION"],),
+            )
+        )
+    finally:
+        _sql(test_db_url, "DELETE FROM case_events WHERE primaryid = 'ZZP1'")
+        _sql(test_db_url, "DELETE FROM case_drugs WHERE primaryid = 'ZZP1'")
+        _sql(test_db_url, "DELETE FROM cases WHERE primaryid = 'ZZP1'")
+
+
 # ---------------------------------------------------------------------------
 # 3.2 — drug page
 # ---------------------------------------------------------------------------
@@ -221,7 +398,7 @@ def test_drug_header_counts_come_from_the_database(client, test_db_url):
         (DRUG,),
     )[0]
     assert f"{total:,}" in html
-    assert f"{ps:,} name it as the primary suspect" in html
+    assert f"{ps:,} name{'s' if ps == 1 else ''} it as the primary suspect" in html
 
 
 def test_drug_table_lists_only_screened_rows(client):

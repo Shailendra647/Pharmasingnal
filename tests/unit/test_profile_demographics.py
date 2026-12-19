@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from app.repositories.signal_repository import (
     _classify_age,
     get_drug_profile,

@@ -1,0 +1,45 @@
+# Render Blueprint for PharmaSignal.
+# Deploy: Render dashboard -> New -> Blueprint -> connect this repo, or paste
+# https://github.com/Shailendra647/Pharmasingnal in "New Web Service" (public repo).
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: pharmasignal
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /readyz
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: TRUST_PROXY_HEADERS
+        value: "1"
+      - key: INVESTIGATION_TOKEN_SECRET
+        generateValue: true
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pharmasignal-db
+          property: connectionString
+      - key: PROCESSED_DATA_PATH
+        value: data/processed
+      - key: FAERS_DATA_PATH
+        value: data/raw/FAERS
+      - key: FORWARDED_ALLOW_IPS
+        value: "0.0.0.0/0"
+    # One-off jobs (migrations + corpus load) run via the Render shell or
+    # `render run` against this service's env, not in the web process:
+    #   python scripts/migrate.py
+    #   python scripts/download_faers.py
+    #   python scripts/run_ingestion.py
+    #   python scripts/compute_signals.py --mode both --min-cases 3
+
+databases:
+  - name: pharmasignal-db
+    databaseName: pharmasignal
+    user: pharmasignal
+    plan: starter
+    # Free tier is 1 GB and expires in 90 days; the 2025Q4 corpus needs ~2 GB,
+    # so the starter (or higher) plan is required for the hosted demo.

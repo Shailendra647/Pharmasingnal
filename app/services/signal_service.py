@@ -390,6 +390,15 @@ class SignalService:
         finally:
             conn.close()
 
+    def get_featured_presence(self, drugs: list[str],
+                              events: list[str]) -> dict[str, Any]:
+        """Which of the home page's featured case files this corpus can serve."""
+        conn = repo.connect(self.database_url)
+        try:
+            return repo.featured_presence(conn, drugs, events)
+        finally:
+            conn.close()
+
     def get_focus_drugs(self) -> dict[str, Any]:
         """List configured focus drugs with metadata."""
         focus = list(settings.focus_drugs())

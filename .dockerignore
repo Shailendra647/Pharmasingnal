@@ -26,6 +26,13 @@ screenshots
 *.log
 .DS_Store
 
+# Local tooling and generated media (never part of an image)
+.tools
+video
+deliverables
+.work-portfolio
+.fonts_publicsans.b64
+
 # Secrets must never enter an image layer; configuration arrives as env vars.
 .env
 .env.*

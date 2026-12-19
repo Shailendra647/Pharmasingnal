@@ -109,16 +109,33 @@
     if (trigger) trigger.focus();
   }
 
+  /* Case files are read from the page that rendered them, not hard-coded
+     here: home.html shows one only when the corpus holds the pair, so the
+     palette inherits that guarantee instead of offering a dead link. */
+  function caseFileItems() {
+    return Array.prototype.slice
+      .call(document.querySelectorAll(".ds-casefile"))
+      .map(function (item) {
+        var link = item.querySelector(".ds-casefile__title a");
+        if (!link) return null;
+        var verdict = item.querySelector(".ds-casefile__verdict .ds-verdict__label");
+        return {
+          type: "case",
+          label: (link.textContent || "").trim(),
+          sub: verdict ? (verdict.textContent || "").trim() : "Case file",
+          url: link.getAttribute("href"),
+          tag: "Case"
+        };
+      })
+      .filter(function (item) { return item && item.url; });
+  }
+
   function renderDefaultResults() {
     currentItems = [
       { type: "nav", label: "Signal Screener", sub: "Explore all screened FAERS drug-reaction pairs", url: "/signals", tag: "Page" },
-      { type: "nav", label: "Data Quality & Ingestion Audit", sub: "10-point pipeline truth check and stage ledger", url: "/data-quality", tag: "Audit" },
-      { type: "nav", label: "System API Health", sub: "PostgreSQL status, latest quarter, and server stats", url: "/api/health", tag: "System" },
-      { type: "case", label: "DUPIXENT", sub: "Explore Dupixent reactions (Condition Aggravated case file)", url: "/drugs/DUPIXENT", tag: "Drug" },
-      { type: "case", label: "DEPO-PROVERA", sub: "Explore Depo-Provera (Meningioma case file)", url: "/drugs/DEPO-PROVERA", tag: "Drug" },
-      { type: "case", label: "DAPAGLIFLOZIN", sub: "Explore Dapagliflozin (Reporting artifact case file)", url: "/drugs/DAPAGLIFLOZIN", tag: "Drug" },
-      { type: "case", label: "ORGOVYX", sub: "Explore Orgovyx (Consistent signal case file)", url: "/drugs/ORGOVYX", tag: "Drug" }
-    ];
+      { type: "nav", label: "Data Quality & Ingestion Audit", sub: "Pipeline truth check and stage ledger", url: "/data-quality", tag: "Audit" },
+      { type: "nav", label: "System API Health", sub: "PostgreSQL status, latest quarter, and server stats", url: "/api/health", tag: "System" }
+    ].concat(caseFileItems());
 
     renderItemsHtml("Featured Navigation & Case Files");
   }
@@ -144,7 +161,7 @@
         currentItems.push({
           type: "drug",
           label: d.drug,
-          sub: (d.max_cases ? d.max_cases.toLocaleString() : "0") + " FAERS reports documenting this suspect drug",
+          sub: (d.max_cases ? d.max_cases.toLocaleString() : "0") + " cases in its largest screened pair",
           url: "/drugs/" + encodeURIComponent(d.drug),
           tag: "Drug"
         });
@@ -154,7 +171,7 @@
         currentItems.push({
           type: "event",
           label: e.event,
-          sub: (e.max_cases ? e.max_cases.toLocaleString() : "0") + " FAERS reports documenting this adverse reaction",
+          sub: (e.max_cases ? e.max_cases.toLocaleString() : "0") + " cases in its largest screened pair",
           url: "/events/" + encodeURIComponent(e.event),
           tag: "Reaction"
         });
@@ -178,7 +195,9 @@
 
     currentItems.forEach(function (item, idx) {
       var isSelected = idx === selectedIndex;
-      var tagClass = item.tag === "Drug" ? "ds-tag--drug" : (item.tag === "Reaction" ? "ds-tag--reaction" : "ds-tag--page");
+      var tagClass = item.tag === "Drug" ? "ds-tag--drug"
+        : (item.tag === "Reaction" ? "ds-tag--reaction"
+        : (item.tag === "Case" ? "ds-tag--drug" : "ds-tag--page"));
 
       html +=
         '<a href="' + item.url + '" class="ds-command-item' + (isSelected ? ' is-selected' : '') + '" data-index="' + idx + '" role="option">' +

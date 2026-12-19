@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import json
 
-import psycopg2
-
 from app.repositories import provenance_repository
 from app.repositories.pool import get_pooled_connection
 

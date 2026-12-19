@@ -8,19 +8,28 @@ from __future__ import annotations
 import csv
 import hmac
 import io
+import os
 from functools import wraps
 from pathlib import Path
+
 import psycopg2
 from flask import (
-    Blueprint, Flask, abort, current_app, jsonify, redirect, render_template,
-    request, stream_with_context, url_for,
+    Blueprint,
+    Flask,
+    abort,
+    current_app,
+    jsonify,
+    render_template,
+    request,
+    stream_with_context,
+    url_for,
 )
 from werkzeug.exceptions import HTTPException
 
 from app.config import settings
-from app.services.system_service import SystemService
-from app.services.signal_service import EXPORT_COLUMNS, SignalService
 from app.services.refresh_service import RefreshService
+from app.services.signal_service import EXPORT_COLUMNS, SignalService
+from app.services.system_service import SystemService
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 pages_bp = Blueprint("pages", __name__)
@@ -358,12 +367,45 @@ def _signal_filters_from_args() -> dict:
 # Web Pages (spec §14–17, §40)
 # ============================================================================
 
+# The home page's editorial case files, as (drug, reaction) pairs. Each is
+# offered only when this corpus holds both sides: the copy was written for the
+# full FAERS corpus, and a flagship link that 404s is worse than an absent one.
+CASE_FILE_PAIRS = (
+    ("DAPAGLIFLOZIN", "DEATH"),
+    ("DEPO-PROVERA", "MENINGIOMA"),
+    ("DUPIXENT", "CONDITION AGGRAVATED"),
+    ("ORGOVYX", "FATIGUE"),
+)
+
+
 @pages_bp.get("/")
 def index():
     # Phase 3.1: the landing page is a question and a search box, not a wall of
     # statistics. It reads the live corpus facts for its own colophon.
     service = _signal_service()
-    return render_template("home.html", corpus=service.get_corpus_facts(),
+    corpus = service.get_corpus_facts()
+    # Nothing is offered until this corpus can answer for it: every case file
+    # and every chip is a link, and a link to a pair that is not loaded is a
+    # 404. A shape the repository did not return degrades to "nothing to
+    # offer", never to a half-rendered section.
+    featured = {"drugs": [], "events": [],
+                "examples": {"drugs": [], "events": []},
+                "case_files_shown": 0}
+    if corpus.get("cases_current"):
+        presence = service.get_featured_presence(
+            [drug for drug, _ in CASE_FILE_PAIRS],
+            [event for _, event in CASE_FILE_PAIRS])
+        examples = presence.get("examples") or {}
+        featured.update(
+            drugs=presence.get("drugs") or [],
+            events=presence.get("events") or [],
+            examples={"drugs": examples.get("drugs") or [],
+                      "events": examples.get("events") or []},
+        )
+        featured["case_files_shown"] = sum(
+            drug in featured["drugs"] and event in featured["events"]
+            for drug, event in CASE_FILE_PAIRS)
+    return render_template("home.html", corpus=corpus, featured=featured,
                            active_nav="search")
 
 
@@ -613,15 +655,29 @@ def data_quality_page():
     # Phase 1.3: hand the whole payload to the template so the page reads one
     # flat, documented schema (dq.audit) instead of digging through three
     # nested copies of the stored report.
-    dq, _ = _system_service().data_quality()
-    report = dq.get("report") if dq else None
+    dq, status = _system_service().data_quality()
+    report = dq.get("report") if (dq and isinstance(dq, dict)) else None
     return render_template(
         "data_quality.html",
         dq=dq,
         report=report,
+        loading=(status == 202),
         corpus=_signal_service().get_corpus_facts(),
         active_nav="quality",
     )
+
+
+@pages_bp.get("/favicon.ico")
+def favicon_ico():
+    """Answer the legacy favicon request with the artwork already shipped.
+
+    Chrome asked for /favicon.ico on every load even with the SVG icon
+    declared in <head>, and the 404 was the only console error the site
+    produced (confirmed in the server log). Same bytes, correct type.
+    """
+    response = current_app.send_static_file("favicon.svg")
+    response.headers["Content-Type"] = "image/svg+xml"
+    return response
 
 
 @pages_bp.get("/styleguide")
@@ -639,6 +695,88 @@ def styleguide_page():
 # Error Handling & Factory
 # ============================================================================
 
+# ---------------------------------------------------------------------------
+# Error pages
+# ---------------------------------------------------------------------------
+# A wrong link used to answer with 66 bytes of unstyled <h1>. The editorial case
+# files are the most valuable content on the site and the easiest thing to
+# share, so the page behind a dead one has to look like the product and offer
+# the way back.
+#
+# Copy is per status, not per exception: someone who mistyped a drug name and
+# someone who followed a case file from another corpus release need the same
+# thing. The pages deliberately read no database — a 500 or a query timeout
+# must not fail a second time while rendering the first failure. One entry per
+# status: heading, explanation, and the standing detail a reader gets only
+# when nothing more specific was said.
+_ERROR_PAGES: dict[int, tuple[str, str, str | None]] = {
+    404: (
+        "Page not found",
+        ("That page, drug, reaction or dossier is not in the corpus this server "
+         "has loaded."),
+        ("A link may point at a case file written for a different corpus "
+         "release, or the address may be mistyped."),
+    ),
+    500: (
+        "Something went wrong",
+        ("The page could not be built. The failure was logged; reloading may "
+         "clear it."),
+        ("Nothing is wrong with the shell you are reading this in: only this "
+         "page failed."),
+    ),
+    503: (
+        "This view took too long",
+        "The query behind this page outran its time budget.",
+        None,
+    ),
+}
+
+
+def _error_page(status: int, message: str | None = None,
+                heading: str | None = None):
+    """The styled page for an error status, or None if rendering it fails.
+
+    Statuses with no copy of their own (405, 413, ...) pass Werkzeug's own
+    name and description through.
+    """
+    default_heading, explanation, detail = _ERROR_PAGES.get(
+        status, ("Something went wrong", "", None))
+    try:
+        html = render_template(
+            "error.html",
+            status_code=status,
+            heading=heading or default_heading,
+            explanation=(message or explanation
+                         or "The request could not be completed."),
+            # A caller's message is the whole story; the standing detail next
+            # to it would only contradict it.
+            detail=None if message else detail,
+        )
+    except Exception:  # an error page must not raise
+        current_app.logger.exception("Could not render the %s page", status)
+        return None
+    return current_app.response_class(html, status=status, mimetype="text/html")
+
+
+def _error_response(status: int, *, message: str | None = None,
+                    heading: str | None = None, api_message: str | None = None):
+    """One failure answered three ways: JSON, the styled page, plain text.
+
+    The plain body is the last resort when the template itself fails, so a
+    broken template can never turn a 404 into a 500. Every handler below goes
+    through here rather than repeating the same three branches.
+    """
+    heading = heading or _ERROR_PAGES.get(
+        status, ("Something went wrong", "", None))[0]
+    if request.path.startswith("/api/"):
+        return jsonify({"status": "error",
+                        "message": api_message or message or heading}), status
+    page = _error_page(status, message, heading)
+    if page is not None:
+        return page
+    return f"<h1>{status} {heading}</h1>", status
+
+
 def _handle_query_timeout(exc: BaseException):
     """A read that outran its statement budget is a 503, not a server fault.
 
@@ -650,25 +788,17 @@ def _handle_query_timeout(exc: BaseException):
                                request.path, exc)
     message = ("This view took longer than its time budget. Narrow the filter "
                "(a drug, a reaction, a higher case floor) and try again.")
-    if request.path.startswith("/api/"):
-        return jsonify({"status": "error", "message": message}), 503
-    return (
-        "<h1>503 Query took too long</h1><p>" + message + "</p>"
-    ), 503
+    return _error_response(503, message=message)
 
 
 def _handle_500(exc: BaseException):
     # Secure error responses (spec §48): no stack traces to clients.
     current_app.logger.error("Unhandled exception: %s", exc, exc_info=True)
-    if request.path.startswith("/api/"):
-        return jsonify({"status": "error", "message": "Internal server error"}), 500
-    return "<h1>500 Internal Server Error</h1><p>An unexpected error occurred.</p>", 500
+    return _error_response(500, api_message="Internal server error")
 
 
 def _handle_404(exc: BaseException):
-    if request.path.startswith("/api/"):
-        return jsonify({"status": "error", "message": "Not found"}), 404
-    return "<h1>404 Not Found</h1><p>The requested resource was not found.</p>", 404
+    return _error_response(404, api_message="Not found")
 
 
 def _handle_http_exception(exc: HTTPException):
@@ -679,13 +809,47 @@ def _handle_http_exception(exc: HTTPException):
     and report it as a server error with a logged traceback. Flask resolves
     handlers along the exception's MRO, so this one wins and the response keeps
     its own code and headers, `Allow` on a 405 included.
+
+    Pages get the same shell as a 404 rather than Werkzeug's bare body; the
+    API keeps answering JSON.
     """
     response = exc.get_response()
     if request.path.startswith("/api/"):
         response.set_data(jsonify({"status": "error",
                                   "message": exc.description}).get_data())
         response.content_type = "application/json"
-    return response
+        return response
+    page = _error_page(exc.code or 500, message=exc.description,
+                       heading=exc.name)
+    if page is None:
+        return response
+    # `Allow` on a 405 is the only header of the original response that still
+    # means something once its body has been replaced.
+    if "Allow" in response.headers:
+        page.headers["Allow"] = response.headers["Allow"]
+    return page
+
+
+# ---------------------------------------------------------------------------
+# Template helpers
+# ---------------------------------------------------------------------------
+def _plural(count: int, one: str, many: str | None = None) -> str:
+    """The wording for `count`: `one` for a single item, else `many` (+ "s").
+
+    `one` is the phrase a count of one takes, not always the bare noun:
+    "1 report names this drug", "1 pair matches", "1 passes screening".
+    """
+    return one if count == 1 else (many or f"{one}s")
+
+
+def _drug_url(name: str) -> str:
+    """A drug page's URL, so the path and its escaping live in one place."""
+    return url_for("pages.drug_detail_page", drug=name)
+
+
+def _event_url(name: str) -> str:
+    """A reaction page's URL, for the same reason as `_drug_url`."""
+    return url_for("pages.event_detail_page", event=name)
 
 
 def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
@@ -751,6 +915,24 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     app.jinja_env.filters["report_markdown"] = summary_html
     app.jinja_env.filters["label_page_url"] = label_page_url
 
+    # The two shapes a template would otherwise repeat dozens of times:
+    # `report{{ '' if n == 1 else 's' }}` and `/drugs/{{ name|urlencode }}`.
+    app.jinja_env.globals.update(plural=_plural, drug_url=_drug_url,
+                                 event_url=_event_url)
+
+    # Behind a platform proxy the app must read the forwarded scheme and host,
+    # or every citation and permalink it prints names the internal address.
+    # Measured through the preview proxy: the cite block printed
+    # http://10.90.0.43:3000/signals/5 instead of the public origin.
+    # Opt-in, because trusting these headers from an untrusted hop would let a
+    # client choose its own scheme and rate-limit key (see api/protection.py,
+    # which reads the same switch for /api/investigate).
+    if os.environ.get("TRUST_PROXY_HEADERS", "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1,
+                                x_host=1, x_port=1, x_prefix=0)
+
     app.register_blueprint(api_bp)
     app.register_blueprint(pages_bp)
     app.register_blueprint(probe_bp)
@@ -760,16 +942,68 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
     app.register_error_handler(500, _handle_500)
     app.register_error_handler(Exception, _handle_500)
 
+    @app.before_request
+    def _reject_nul_bytes():
+        """A NUL byte is never data, and psycopg2 refuses to send one.
+
+        Without this the ValueError surfaces as a 500 from every read that
+        passes user text to SQL — measured on eight paths before the guard:
+        /drugs/%00, /events/%00, /signals?drug=%00, /api/drugs/%00,
+        /api/signals?drug=%00 and both /api/search endpoints. Rejecting it once
+        at the edge fixes the class rather than each call site.
+        """
+        # POST is the only method a page or API here accepts, and only its JSON
+        # body can carry text; form bodies are not read anywhere.
+        candidates = [request.path, *request.args.values()]
+        if request.method == "POST":
+            payload = request.get_json(silent=True)
+            if isinstance(payload, dict):
+                candidates.extend(str(value) for value in payload.values())
+        if not any("\x00" in value for value in candidates):
+            return None
+        return _error_response(
+            400, heading="Bad request",
+            message="Invalid character in request (NUL bytes are not accepted)")
+
     @app.after_request
     def _add_security_headers(response):
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        # One fixed policy, not a configurable one: everything the app loads is
+        # served by the app, and a host that injects its own script or
+        # stylesheet into the HTML (a proxied preview adding an analytics
+        # beacon) is exactly what a strict default is for. Directives that
+        # would only repeat default-src are left out; script-src stays because
+        # loosening default-src for a future asset must not loosen scripts too.
+        # form-action and base-uri have no fallback, so they are spelled out.
+        #
+        # No 'unsafe-inline' anywhere: every style is a class in a stylesheet
+        # served from 'self'. No frame-ancestors: X-Frame-Options above already
+        # says the same thing.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "style-src 'self'; "
+            "img-src 'self' data:; "
+            "object-src 'none'; "
+            "form-action 'self'; "
+            "base-uri 'self'"
+        )
+        # Only features Chromium recognises: it logs a console error for every
+        # token it does not know ('interest-cohort', 'browsing-topics').
+        response.headers["Permissions-Policy"] = (
+            "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
+            "magnetometer=(), microphone=(), payment=(), usb=()"
+        )
+        # No includeSubDomains and no preload: this app does not own its parent
+        # domain, and an over-broad pin there would be someone else's outage.
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if _cors_readable(request.path):
-            response.headers.setdefault("Access-Control-Allow-Origin", "*")
-            response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            response.headers.setdefault(
-                "Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Key"
+            response.headers["Access-Control-Allow-Origin"] = "*"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = (
+                "Content-Type, Authorization, X-Admin-Key"
             )
         return response
 

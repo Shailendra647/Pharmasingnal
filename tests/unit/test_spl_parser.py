@@ -14,10 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.rag.spl_parser import (
-    DocChunk,
-    ParsedDocument,
     SPLParseError,
-    clean_xml_text,
     classify_section,
     parse_spl_xml,
 )

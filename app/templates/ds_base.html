@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}PharmaSignal{% endblock %}</title>
   <meta name="description" content="{% block meta_description %}Disproportionality screening of the public FAERS corpus: what is being reported about a drug, and what should make you doubt it.{% endblock %}">
+  <link rel="icon" type="image/svg+xml" href="{{ asset_url('favicon.svg') }}">
   <link rel="stylesheet" href="{{ asset_url('css/tokens.css') }}">
   <link rel="stylesheet" href="{{ asset_url('css/base.css') }}">
   <link rel="stylesheet" href="{{ asset_url('css/components.css') }}">
@@ -45,16 +46,17 @@
   </main>
 
   <footer class="ds-colophon ds-shell">
-    <span class="ds-colophon__label">Data</span>
+    {# An error page reads no database, so it has no corpus to describe. It
+       shows the disclaimer and nothing else rather than a line about an
+       implementation detail the reader never asked about. #}
     {% if corpus and corpus.quarter_first %}
+    <span class="ds-colophon__label">Data</span>
       FAERS {{ corpus.quarter_first }}–{{ corpus.quarter_last }}
       &middot; refreshed {% if corpus.refreshed_at %}{{ corpus.refreshed_at.strftime('%d %B %Y') }}{% else %}never{% endif %}
-      &middot; N = {{ corpus.cases_current|number_format }} reports
-      &middot; {{ corpus.screened_pairs|number_format }} screened pairs
-    {% else %}
-      no corpus loaded in this request
-    {% endif %}
+      &middot; N = {{ corpus.cases_current|number_format }} {{ plural(corpus.cases_current, 'report') }}
+      &middot; {{ corpus.screened_pairs|number_format }} PRR-screened {{ plural(corpus.screened_pairs, 'pair') }}
     <br>
+    {% endif %}
     Disproportionality is a property of reporting, not of risk: no figure here
     is an incidence, a rate, or a causal claim.
   </footer>

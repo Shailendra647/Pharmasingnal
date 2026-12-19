@@ -41,6 +41,22 @@ CREATE INDEX IF NOT EXISTS idx_investigation_dossier_copies_latest
 CREATE INDEX IF NOT EXISTS idx_investigation_dossier_copies_pair
     ON investigation_dossier_copies (drug, event, computed_at DESC);
 
--- The copies table replaces it: one immutable row per answer, with the newest
--- row serving as the current one, is the whole design.
-DROP TABLE IF EXISTS investigation_dossiers;
+-- The copies table replaces it as the live design, but the old table is
+-- preserved under a backup name rather than dropped: a database that already
+-- holds dossier rows from the previous release keeps them for inspection or
+-- manual migration. The old schema predates this migration and is not
+-- reproduced here, so its columns cannot be transformed automatically.
+-- Idempotent: a missing table, or an already-renamed backup, is a no-op.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables
+               WHERE table_schema = 'public'
+                 AND table_name = 'investigation_dossiers')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.tables
+                       WHERE table_schema = 'public'
+                         AND table_name = 'investigation_dossiers_legacy') THEN
+        ALTER TABLE investigation_dossiers
+            RENAME TO investigation_dossiers_legacy;
+    END IF;
+END
+$$;

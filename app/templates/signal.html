@@ -1,13 +1,13 @@
 {% extends "ds_base.html" %}
 
-{% block title %}{{ signal.drug }} / {{ signal.event }} — signal {{ signal.signal_id }}{% endblock %}
+{% block title %}{{ signal.drug }} / {{ signal.event }} — signal {{ signal.signal_id }} ({{ 'primary suspect' if signal.primary_suspect_mode else 'all suspect drugs' }}){% endblock %}
 {% block meta_description %}Screening result for {{ signal.drug }} and {{ signal.event }}: the quarterly verdict, the disproportionality numbers in plain words, confidence intervals and the 2×2 arithmetic.{% endblock %}
 
 {% block content %}
 <nav class="ds-crumbs" aria-label="Breadcrumb">
   <a href="/">Home</a> <span aria-hidden="true">/</span>
   <a href="/signals">Signals</a> <span aria-hidden="true">/</span>
-  <a href="/drugs/{{ signal.drug }}">{{ signal.drug }}</a> <span aria-hidden="true">/</span>
+  <a href="{{ drug_url(signal.drug) }}">{{ signal.drug }}</a> <span aria-hidden="true">/</span>
   <span aria-current="page">{{ signal.event }}</span>
 </nav>
 
@@ -18,9 +18,9 @@
     &middot; {{ signal.period }}
   </p>
   <h1 class="ds-page-header__title">
-    <a href="/drugs/{{ signal.drug }}">{{ signal.drug }}</a>
+    <a href="{{ drug_url(signal.drug) }}">{{ signal.drug }}</a>
     <span aria-hidden="true">/</span>
-    <a href="/events/{{ signal.event }}">{{ signal.event }}</a>
+    <a href="{{ event_url(signal.event) }}">{{ signal.event }}</a>
   </h1>
   <p class="ds-page-header__standfirst">
     {{ signal.a|number_format }} reports carry both the drug and the reaction.
@@ -240,7 +240,7 @@
 
   <p class="ds-meta">
     Cell {{ drill.cell }} &middot; {{ drill.label }}: {{ drill.note }}.
-    {{ drill.total|number_format }} report{{ '' if drill.total == 1 else 's' }}
+    {{ drill.total|number_format }} {{ plural(drill.total, 'report') }}
     {%- if drill.total %} &middot; page {{ drill.page }} of {{ drill.pages }}{% endif %}
   </p>
 
@@ -320,7 +320,7 @@
       <tbody>
         {% for row in signal.co_events %}
         <tr>
-          <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+          <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
           <td class="num">{{ row.cases|number_format }}</td>
           <td class="num">{{ '%.1f'|format(row.share_pct) if row.share_pct is not none else '—' }}%</td>
         </tr>
@@ -343,8 +343,8 @@
 <section class="ds-section" aria-labelledby="cite-title">
   <h2 id="cite-title">Cite this page</h2>
   <div class="ds-actions">
-    <a href="/drugs/{{ signal.drug }}">{{ signal.drug }} profile</a>
-    <a href="/events/{{ signal.event }}">{{ signal.event }} profile</a>
+    <a href="{{ drug_url(signal.drug) }}">{{ signal.drug }} profile</a>
+    <a href="{{ event_url(signal.event) }}">{{ signal.event }} profile</a>
     <a href="/api/signals/{{ signal.signal_id }}">Download JSON</a>
     <a href="{{ request.base_url }}">Permalink</a>
     <button class="ds-btn" type="button" id="copy-citation" data-target="citation">Copy citation</button>

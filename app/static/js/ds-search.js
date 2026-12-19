@@ -24,6 +24,10 @@
   var list = document.getElementById("search-list");
   var modes = Array.prototype.slice.call(document.querySelectorAll(".ds-search__mode"));
   var mode = "drug";
+  // The server writes the drug placeholder from the vocabulary it has loaded
+  // ("e.g. ATORVASTATIN"); keep it rather than overwriting it with an example
+  // that may not exist in this corpus.
+  var drugPlaceholder = input ? (input.getAttribute("placeholder") || "") : "";
   var items = [];
   var active = -1;
   var timer = null;
@@ -35,8 +39,8 @@
       button.setAttribute("aria-pressed", button.getAttribute("data-mode") === next ? "true" : "false");
     });
     input.setAttribute("placeholder", next === "drug"
-      ? "Start typing a drug name, e.g. DUPIXENT"
-      : "Start typing a reaction term, e.g. MENINGIOMA");
+      ? drugPlaceholder
+      : "Start typing a reaction term");
     input.setAttribute("name", ENDPOINTS[next].field);
     closeList();
     if (input.value.trim().length >= 2) {
@@ -102,7 +106,10 @@
       label.textContent = name;
       var meta = document.createElement("span");
       meta.className = "ds-combo__meta";
-      meta.textContent = Number(item.max_cases || 0).toLocaleString("en-US") + " cases";
+      // max_cases is the largest screened pair's case count, not the term's
+      // own report count, so the label says which number this is.
+      meta.textContent = Number(item.max_cases || 0).toLocaleString("en-US") +
+        " cases in its largest pair";
       option.appendChild(label);
       option.appendChild(meta);
 

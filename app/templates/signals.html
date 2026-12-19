@@ -16,7 +16,7 @@
   <p class="ds-eyebrow">Screened pairs &middot; {% if corpus.quarter_first %}{{ corpus.quarter_first }}–{{ corpus.quarter_last }}{% else %}no quarters loaded{% endif %}</p>
   <h1 class="ds-page-header__title">Signals</h1>
   <p class="ds-page-header__standfirst">
-    {{ signals.total|number_format }} {{ 'pair matches' if signals.total == 1 else 'pairs match' }} this filter out of
+    {{ signals.total|number_format }} {{ plural(signals.total, 'pair matches', 'pairs match') }} this filter out of
     {{ corpus.screened_pairs_either|number_format }} in the corpus that pass screening
     by either rule (PRR ≥ 2 or ROR &gt; 1).
     The list is the naive view; the signal page is where a pair's history and its
@@ -33,12 +33,12 @@
   <div class="ds-field">
     <label class="ds-field__label" for="f-drug">Drug</label>
     <input id="f-drug" name="drug" type="search" value="{{ filters.drug or '' }}"
-           placeholder="e.g. DUPIXENT" autocomplete="off">
+           placeholder="Drug name" autocomplete="off">
   </div>
   <div class="ds-field">
     <label class="ds-field__label" for="f-event">Reaction</label>
     <input id="f-event" name="event" type="search" value="{{ filters.event or '' }}"
-           placeholder="e.g. MENINGIOMA" autocomplete="off">
+           placeholder="Reaction term" autocomplete="off">
   </div>
   <div class="ds-field">
     <label class="ds-field__label" for="f-mode">Mode</label>
@@ -64,6 +64,7 @@
       <option value="prr" {% if filters.sort_by == 'prr' %}selected{% endif %}>PRR</option>
       <option value="ror" {% if filters.sort_by == 'ror' %}selected{% endif %}>ROR</option>
       <option value="chi_square" {% if filters.sort_by == 'chi_square' %}selected{% endif %}>χ²</option>
+      <option value="serious_outcome_share" {% if filters.sort_by == 'serious_outcome_share' %}selected{% endif %}>Serious outcomes</option>
       <option value="drug" {% if filters.sort_by == 'drug' %}selected{% endif %}>Drug name</option>
       <option value="event" {% if filters.sort_by == 'event' %}selected{% endif %}>Reaction name</option>
     </select>
@@ -81,7 +82,7 @@
   </div>
 </form>
 
-<p class="ds-meta" style="margin-top: var(--s-3);">
+<p class="ds-meta u-mt-3">
   Showing
   {% if signals.total %}
     {{ ((signals.page - 1) * signals.page_size + 1)|number_format }}–{{ ([signals.page * signals.page_size, signals.total]|min)|number_format }}
@@ -92,7 +93,7 @@
   <a href="{{ url_for('pages.signals_csv', drug=filters.drug or None, event=filters.event or None,
                       mode=filters.mode, screened_only='1' if filters.screened_only else '0',
                       min_cases=filters.min_cases) }}">Download this view as CSV</a>
-  ({{ [signals.total, export_limit]|min|number_format }} rows{% if signals.total > export_limit %}, capped from {{ signals.total|number_format }}{% endif %})
+  ({{ [signals.total, export_limit]|min|number_format }} {{ plural([signals.total, export_limit]|min, 'row') }}{% if signals.total > export_limit %}, capped from {{ signals.total|number_format }}{% endif %})
 </p>
 
 {% if signals["items"] %}
@@ -123,6 +124,9 @@
         <th scope="col" class="num" {% if filters.sort_by == 'chi_square' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
           {{ sort_link('chi_square', 'Yates χ²') }}
         </th>
+        <th scope="col" class="num" {% if filters.sort_by == 'serious_outcome_share' %}aria-sort="{{ 'ascending' if filters.order == 'asc' else 'descending' }}"{% endif %}>
+          {{ sort_link('serious_outcome_share', 'Serious outcomes') }}
+        </th>
         <th scope="col" class="num">Quarters ≥3</th>
         <th scope="col"><span class="ds-visually-hidden">Open</span></th>
       </tr>
@@ -130,8 +134,8 @@
     <tbody>
       {% for row in signals["items"] %}
       <tr>
-        <td><a href="/drugs/{{ row.drug }}">{{ row.drug }}</a></td>
-        <td><a href="/events/{{ row.event }}">{{ row.event }}</a></td>
+        <td><a href="{{ drug_url(row.drug) }}">{{ row.drug }}</a></td>
+        <td><a href="{{ event_url(row.event) }}">{{ row.event }}</a></td>
         <td class="num">{{ row.a|number_format }}</td>
         <td class="num">
           {% if row.prr is not none %}
@@ -141,6 +145,11 @@
         </td>
         <td class="num">{{ '%.2f'|format(row.ror) if row.ror is not none else '—' }}</td>
         <td class="num">{{ row.chi_square|number2 }}</td>
+        <td class="num">
+          {% if row.serious_outcome_share is not none %}
+            {{ (row.serious_outcome_share * 100)|round(1) }}%
+          {% else %}—{% endif %}
+        </td>
         <td class="num ds-table__quarters">{{ row.quarters_screening }}/{{ row.quarters_observed }}</td>
         <td><a href="/signals/{{ row.signal_id }}">Open</a></td>
       </tr>
@@ -170,7 +179,7 @@
   </span>
 </nav>
 {% else %}
-<div class="ds-state" style="margin-top: var(--s-5);">
+<div class="ds-state u-mt-5">
   <p class="ds-state__kicker">No matching pairs</p>
   <p class="ds-state__title">Nothing matches these filters</p>
   <p class="ds-state__body">

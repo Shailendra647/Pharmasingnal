@@ -42,6 +42,11 @@
   font-weight: 500;
   margin: 0 0 var(--s-4);
   max-width: 24ch;
+  /* A MedDRA term can be a single long word: RHABDOMYOLYSIS at display size
+     is 407 px wide, wider than a phone viewport, so break it rather than let
+     the headline scroll the page sideways. break-word, not anywhere: only an
+     overflowing word should break, and min-content must stay intact. */
+  overflow-wrap: break-word;
 }
 
 .ds-page-header__standfirst {
@@ -93,6 +98,18 @@
   position: relative;
   overflow-x: auto;
   margin: var(--s-4) 0 var(--s-6);
+}
+
+/* The affordance for a table wider than its column: a shadow at the edge that
+   still has content. ds.js sets data-scrollable only while it actually
+   overflows, and makes the region focusable so a keyboard can scroll it. */
+.ds-table-wrap[data-scrollable="true"] {
+  box-shadow: inset -14px 0 12px -12px rgba(16, 36, 63, 0.3);
+}
+
+.ds-table-wrap:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .ds-table {
@@ -635,3 +652,73 @@
   height: 100%;
   overflow: visible;
 }
+
+/* --- CSP utilities: no inline style attributes anywhere -----------------
+   style-src is 'self' only, so a style attribute would be blocked outright.
+   These classes cover the one-off placements that used to be inline; the
+   spacing names follow the --s-* scale in tokens.css. */
+[data-card-href] {
+  cursor: pointer;
+}
+
+.ds-split {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+.u-m0 { margin: 0; }
+.u-mt-1 { margin-top: var(--s-1); }
+.u-mt-2 { margin-top: var(--s-2); }
+.u-mt-3 { margin-top: var(--s-3); }
+.u-mt-4 { margin-top: var(--s-4); }
+.u-mt-5 { margin-top: var(--s-5); }
+.u-pt-5 { padding-top: var(--s-5); }
+.u-gap-4 { gap: var(--s-4); }
+.u-block { display: block; }
+.u-list-unstyled { list-style: none; padding-left: 0; }
+.u-w-60 { width: 60%; }
+.u-fs-h1 { font-size: var(--fs-h1); }
+.u-fs-small { font-size: var(--fs-small); }
+.u-fs-display { font-size: var(--fs-display); }
+.u-fs-1-75 { font-size: 1.75rem; }
+.u-lh-display { line-height: var(--lh-display); }
+.u-ls-tight { letter-spacing: -0.02em; }
+.u-font-serif { font-family: var(--font-serif); }
+.u-maxw-24ch { max-width: 24ch; }
+.u-maxw-30ch { max-width: 30ch; }
+.u-maxw-40ch { max-width: 40ch; }
+.u-grid-auto-10 { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+.u-grid-auto-12 { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+
+.ds-swatch--paper { background: var(--paper); border: 1px solid var(--rule); height: 4rem; }
+.ds-swatch--paper-2 { background: var(--paper-2); border: 1px solid var(--rule); height: 4rem; }
+.ds-swatch--paper-3 { background: var(--paper-3); height: 4rem; }
+.ds-swatch--ink { background: var(--ink); height: 4rem; }
+.ds-swatch--ink-2 { background: var(--ink-2); height: 4rem; }
+.ds-swatch--link { background: var(--link); height: 4rem; }
+.ds-swatch--v-consistent { background: var(--v-consistent); height: 2.5rem; }
+.ds-swatch--v-review { background: var(--v-review); height: 2.5rem; }
+.ds-swatch--v-artifact { background: var(--v-artifact); height: 2.5rem; }
+.ds-swatch--v-neutral { background: var(--v-neutral); height: 2.5rem; }
+
+.ds-meta--flush { margin: 0; }
+.ds-meta--tight { margin: 0 0 var(--s-2); }
+.ds-meta--mono { font-family: var(--font-mono); }
+
+.ds-eyebrow--xs {
+  font-size: 0.7rem;
+  margin-bottom: 0.15rem;
+}
+
+.ds-note--narrow { max-width: 46ch; }
+
+.ds-h2--serif {
+  font-family: var(--font-serif);
+  font-size: 1.35rem;
+  margin: 0 0 0.35rem;
+}
+
+.ds-col--narrow { width: 3rem; }

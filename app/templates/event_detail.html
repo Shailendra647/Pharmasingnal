@@ -18,14 +18,15 @@
     {{ profile.event }}
   </h1>
   <p class="ds-page-header__standfirst">
-    Documented in <strong>{{ profile.total_cases|number_format }}</strong> distinct FAERS adverse event safety reports.
+    Documented in <strong>{{ profile.total_cases|number_format }}</strong> distinct FAERS adverse event safety
+    {{ plural(profile.total_cases, 'report') }}.
   </p>
   <div class="ds-meta">
     {% if profile.top_drugs %}
-      <span class="ds-meta__item">Top suspect drug: <a href="/drugs/{{ profile.top_drugs[0].drug }}"><strong>{{ profile.top_drugs[0].drug }}</strong></a> ({{ profile.top_drugs[0].a|number_format }} cases)</span>
+      <span class="ds-meta__item">Top suspect drug: <a href="{{ drug_url(profile.top_drugs[0].drug) }}"><strong>{{ profile.top_drugs[0].drug }}</strong></a> ({{ profile.top_drugs[0].a|number_format }} cases)</span>
     {% endif %}
-    <span class="ds-meta__item">{{ profile.top_drugs|length }} disproportionately associated drugs</span>
-    <span class="ds-meta__item"><a href="/signals?event={{ profile.event }}">Explore all signals for {{ profile.event }} &rarr;</a></span>
+    <span class="ds-meta__item">{{ profile.top_drugs|length }} disproportionately associated {{ plural(profile.top_drugs|length, 'drug') }}</span>
+    <span class="ds-meta__item"><a href="/signals?event={{ profile.event|urlencode }}">Explore all signals for {{ profile.event }} &rarr;</a></span>
   </div>
 </header>
 
@@ -45,7 +46,7 @@
             <span class="ds-distro-count">{{ a.cases|number_format }} ({{ '%.1f'|format(a.pct) if a.pct is defined else '' }}%)</span>
           </div>
           <div class="ds-distro-bar-track">
-            <div class="ds-distro-bar-fill" style="width: {{ [a.pct|default(10), 100]|min }}%;"></div>
+            <div class="ds-distro-bar-fill ds-w-{{ [[a.pct|default(10), 0]|max, 100]|min|round|int }}"></div>
           </div>
         </div>
         {% endfor %}
@@ -64,10 +65,10 @@
         <div class="ds-distro-row">
           <div class="ds-distro-labels">
             <span class="ds-distro-name">{{ 'Female' if s.sex == 'F' else ('Male' if s.sex == 'M' else s.sex) }}</span>
-            <span class="ds-distro-count">{{ s.cases|number_format }}</span>
+            <span class="ds-distro-count">{{ s.cases|number_format }} ({{ '%.1f'|format(s.pct) if s.pct is defined else '' }}%)</span>
           </div>
           <div class="ds-distro-bar-track">
-            <div class="ds-distro-bar-fill ds-distro-bar-fill--alt" style="width: {{ [s.pct|default(15), 100]|min }}%;"></div>
+            <div class="ds-distro-bar-fill ds-distro-bar-fill--alt ds-w-{{ [[s.pct|default(15), 0]|max, 100]|min|round|int }}"></div>
           </div>
         </div>
         {% endfor %}
@@ -79,16 +80,30 @@
   </div>
 </section>
 
+<!-- Serious outcomes -->
+<section class="ds-section" aria-labelledby="serious-outcomes-title">
+  <h2 id="serious-outcomes-title">Serious outcomes</h2>
+  <p class="ds-prose">
+    Among the reports documenting <strong>{{ profile.event }}</strong>, the FAERS
+    serious outcomes recorded (death, life-threatening, hospitalisation).
+  </p>
+  <div class="ds-meta u-mt-2">
+    <span class="ds-meta__item">Death (DE): {{ profile.get('death_count', 0)|number_format }}</span>
+    <span class="ds-meta__item">Life-threatening (LT): {{ profile.get('life_threatening_count', 0)|number_format }}</span>
+    <span class="ds-meta__item">Hospitalisation (HO): {{ profile.get('hospitalisation_count', 0)|number_format }}</span>
+  </div>
+</section>
+
 <!-- Top Associated Drugs Table -->
 <section class="ds-section" aria-labelledby="top-drugs-title">
-  <div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:1rem;">
+  <div class="ds-split">
     <div>
       <h2 id="top-drugs-title">Top Disproportionately Implicated Drugs</h2>
       <p class="ds-prose">
         Suspect drugs most frequently co-reported with <strong>{{ profile.event }}</strong> passing disproportionality thresholds.
       </p>
     </div>
-    <a href="/signals?event={{ profile.event }}" class="ds-btn ds-btn--sm">View in screener &rarr;</a>
+    <a href="/signals?event={{ profile.event|urlencode }}" class="ds-btn ds-btn--sm">View in screener &rarr;</a>
   </div>
 
   {% if profile.top_drugs %}
@@ -110,7 +125,7 @@
         {% for d in profile.top_drugs %}
         <tr>
           <td>
-            <a href="/drugs/{{ d.drug }}"><strong>{{ d.drug }}</strong></a>
+            <a href="{{ drug_url(d.drug) }}"><strong>{{ d.drug }}</strong></a>
           </td>
           <td class="num">{{ d.a|number_format }}</td>
           <td class="num">{{ '%.2f'|format(d.prr) if d.prr is not none else '—' }}</td>
@@ -127,7 +142,7 @@
             {% if d.signal_id %}
               <a href="/signals/{{ d.signal_id }}" class="ds-btn ds-btn--sm">Dossier &rarr;</a>
             {% else %}
-              <a href="/signals?drug={{ d.drug }}&event={{ profile.event }}" class="ds-btn ds-btn--sm">Filter &rarr;</a>
+              <a href="/signals?drug={{ d.drug|urlencode }}&amp;event={{ profile.event|urlencode }}" class="ds-btn ds-btn--sm">Filter &rarr;</a>
             {% endif %}
           </td>
         </tr>
@@ -153,7 +168,7 @@
   </p>
   <div class="ds-chart" id="event-volume-bars"
        data-volume='{{ profile.quarterly_trend|tojson }}'>
-    <div class="ds-distro-list" style="margin-top:1rem;">
+    <div class="ds-distro-list u-mt-4">
       {% for q in profile.quarterly_trend %}
       <div class="ds-distro-row">
         <div class="ds-distro-labels">
@@ -161,7 +176,7 @@
           <span class="ds-distro-count">{{ q.cases|number_format }} cases</span>
         </div>
         <div class="ds-distro-bar-track">
-          <div class="ds-distro-bar-fill" style="width: {{ [[(q.cases / (profile.total_cases or 1) * 300)|round, 5]|max, 100]|min }}%;"></div>
+          <div class="ds-distro-bar-fill ds-w-{{ [[[(q.cases / (profile.total_cases or 1) * 300)|round, 5]|max, 100]|min, 0]|max|int }}"></div>
         </div>
       </div>
       {% endfor %}

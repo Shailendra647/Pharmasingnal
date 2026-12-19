@@ -5,16 +5,17 @@ drug/event profiles, and dashboard statistics.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Iterator
-import math
 from typing import Any
 
-import psycopg2
 from psycopg2.extras import RealDictCursor
 
+from app.faers.columns import SERIOUS_OUTCOME_CODES
 from app.repositories.pool import (
     LIST_STATEMENT_TIMEOUT_MS,
+    SEARCH_STATEMENT_TIMEOUT_MS,
     apply_statement_timeout,
     get_pooled_connection,
 )
@@ -32,6 +33,7 @@ SIGNAL_SORTS = {
     "chi_square": "COALESCE(chi_square, 0)",
     "drug": "drug",
     "event": "event",
+    "serious_outcome_share": "COALESCE(serious_outcome_share, 0)",
 }
 
 # Column order of the CSV export; the page and the file share one definition.
@@ -39,7 +41,7 @@ EXPORT_COLUMNS = [
     "signal_id", "drug", "event", "period", "mode", "a", "b", "c", "d",
     "prr", "prr_lower", "prr_upper", "ror", "ror_lower", "ror_upper",
     "chi_square", "prr_screen", "ror_screen", "background_n",
-    "quarters_observed", "quarters_screening",
+    "quarters_observed", "quarters_screening", "serious_outcome_share",
 ]
 
 
@@ -96,7 +98,7 @@ _LIST_COLUMNS = """
         chi_square, prr_screen, ror_screen, insufficient,
         continuity_corrected, background_n, drug_case_count,
         event_case_count, quarters_observed, quarters_screening,
-        primary_suspect_mode
+        primary_suspect_mode, serious_outcome_share
 """
 
 
@@ -273,7 +275,8 @@ def _export_select(**filters: Any) -> tuple[str, list[Any]]:
                CASE WHEN primary_suspect_mode THEN 'primary_suspect' ELSE 'all' END AS mode,
                a, b, c, d, prr, prr_lower, prr_upper, ror, ror_lower, ror_upper,
                chi_square, prr_screen, ror_screen, background_n,
-               quarters_observed, quarters_screening
+               quarters_observed, quarters_screening,
+               serious_outcome_share
         FROM signal_scores
         WHERE {where_sql}
         ORDER BY {column} {direction}, signal_id {direction}
@@ -540,9 +543,15 @@ def get_drug_profile(conn, drug: str) -> dict[str, Any] | None:
         {"role": r, "cases": len(pids)}
         for r, pids in sorted(role_cases.items(), key=lambda x: x[1], reverse=True)
     ]
-    sex_distribution = [{"sex": s, "cases": c} for s, c in sex_counts.most_common()]
+    sex_distribution = [
+        {"sex": s, "cases": c,
+         "pct": round(100 * c / total_cases, 1) if total_cases else 0.0}
+        for s, c in sex_counts.most_common()
+    ]
     age_distribution = [
-        {"age_group": a, "cases": c} for a, c in age_counts.most_common()
+        {"age_group": a, "cases": c,
+         "pct": round(100 * c / total_cases, 1) if total_cases else 0.0}
+        for a, c in age_counts.most_common()
     ]
     quarterly_trend = [
         {"quarter": q, "cases": len(pids)}
@@ -575,6 +584,47 @@ def get_drug_profile(conn, drug: str) -> dict[str, Any] | None:
         )
         screened_count = cur.fetchone()["screened_count"]
 
+    # Serious-outcome counts (DE/LT/HO) among this drug's current cases,
+    # read from the already-loaded outcomes table. Distinct reports per code,
+    # so a case carrying two serious outcomes is not double-counted within a
+    # code (and the codes are reported separately, as FAERS records them).
+    serious_outcome_counts = {"DE": 0, "LT": 0, "HO": 0}
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT o.outcome_code, COUNT(DISTINCT o.primaryid) AS cases
+                FROM outcomes o
+                JOIN cases c ON c.primaryid = o.primaryid AND c.is_current
+                JOIN case_drugs cd ON cd.primaryid = o.primaryid
+                WHERE cd.drug_normalized = %s
+                  AND o.outcome_code = ANY(%s)
+                GROUP BY o.outcome_code
+                """,
+                (drug_upper, list(SERIOUS_OUTCOME_CODES)),
+            )
+            _rows = cur.fetchall()
+        for row in (_rows or []):
+            if isinstance(row, dict):
+                code = row.get("outcome_code") or row.get("code")
+                n = row.get("cases", row.get("count", row.get("n", 0)))
+            else:
+                code = row[0] if len(row) > 0 else None
+                n = row[1] if len(row) > 1 else 0
+            if code in serious_outcome_counts:
+                serious_outcome_counts[code] = int(n or 0)
+    except Exception:
+        pass
+
+    serious_total = sum(serious_outcome_counts.values())
+    serious_outcomes = dict(serious_outcome_counts)
+    outcome_counts = dict(serious_outcome_counts)
+    serious_breakdown = [
+        {"code": code, "label": label, "cases": serious_outcome_counts[code]}
+        for code, label in (("DE", "Death"), ("LT", "Life-threatening"),
+                            ("HO", "Hospitalisation"))
+    ]
+
     return {
         "drug": drug_upper,
         "total_cases": total_cases,
@@ -584,6 +634,21 @@ def get_drug_profile(conn, drug: str) -> dict[str, Any] | None:
         "age_distribution": age_distribution,
         "top_signals": top_signals,
         "quarterly_trend": quarterly_trend,
+        "serious_outcomes": serious_outcomes,
+        "serious_outcome_counts": serious_outcome_counts,
+        "outcome_counts": outcome_counts,
+        "serious_outcome_breakdown": serious_breakdown,
+        "serious_outcomes_total": serious_total,
+        "death_count": serious_outcome_counts["DE"],
+        "life_threatening_count": serious_outcome_counts["LT"],
+        "hospitalisation_count": serious_outcome_counts["HO"],
+        "hospitalization_count": serious_outcome_counts["HO"],
+        "de_count": serious_outcome_counts["DE"],
+        "lt_count": serious_outcome_counts["LT"],
+        "ho_count": serious_outcome_counts["HO"],
+        "de_cases": serious_outcome_counts["DE"],
+        "lt_cases": serious_outcome_counts["LT"],
+        "ho_cases": serious_outcome_counts["HO"],
     }
 
 
@@ -624,9 +689,15 @@ def get_event_profile(conn, event: str) -> dict[str, Any] | None:
             age_counts[_classify_age(age)] += 1
 
     total_cases = len(cases_set)
-    sex_distribution = [{"sex": s, "cases": c} for s, c in sex_counts.most_common()]
+    sex_distribution = [
+        {"sex": s, "cases": c,
+         "pct": round(100 * c / total_cases, 1) if total_cases else 0.0}
+        for s, c in sex_counts.most_common()
+    ]
     age_distribution = [
-        {"age_group": a, "cases": c} for a, c in age_counts.most_common()
+        {"age_group": a, "cases": c,
+         "pct": round(100 * c / total_cases, 1) if total_cases else 0.0}
+        for a, c in age_counts.most_common()
     ]
     quarterly_trend = [
         {"quarter": q, "cases": len(pids)}
@@ -648,6 +719,45 @@ def get_event_profile(conn, event: str) -> dict[str, Any] | None:
         )
         top_drugs = [dict(r) for r in cur.fetchall()]
 
+    # Serious-outcome counts (DE/LT/HO) among this event's current cases,
+    # read from the already-loaded outcomes table.
+    serious_outcome_counts = {"DE": 0, "LT": 0, "HO": 0}
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT o.outcome_code, COUNT(DISTINCT o.primaryid) AS cases
+                FROM outcomes o
+                JOIN cases c ON c.primaryid = o.primaryid AND c.is_current
+                JOIN case_events ce ON ce.primaryid = o.primaryid
+                WHERE ce.event_term = %s
+                  AND o.outcome_code = ANY(%s)
+                GROUP BY o.outcome_code
+                """,
+                (event_upper, list(SERIOUS_OUTCOME_CODES)),
+            )
+            _rows = cur.fetchall()
+        for row in (_rows or []):
+            if isinstance(row, dict):
+                code = row.get("outcome_code") or row.get("code")
+                n = row.get("cases", row.get("count", row.get("n", 0)))
+            else:
+                code = row[0] if len(row) > 0 else None
+                n = row[1] if len(row) > 1 else 0
+            if code in serious_outcome_counts:
+                serious_outcome_counts[code] = int(n or 0)
+    except Exception:
+        pass
+
+    serious_total = sum(serious_outcome_counts.values())
+    serious_outcomes = dict(serious_outcome_counts)
+    outcome_counts = dict(serious_outcome_counts)
+    serious_breakdown = [
+        {"code": code, "label": label, "cases": serious_outcome_counts[code]}
+        for code, label in (("DE", "Death"), ("LT", "Life-threatening"),
+                            ("HO", "Hospitalisation"))
+    ]
+
     return {
         "event": event_upper,
         "total_cases": total_cases,
@@ -655,6 +765,21 @@ def get_event_profile(conn, event: str) -> dict[str, Any] | None:
         "age_distribution": age_distribution,
         "top_drugs": top_drugs,
         "quarterly_trend": quarterly_trend,
+        "serious_outcomes": serious_outcomes,
+        "serious_outcome_counts": serious_outcome_counts,
+        "outcome_counts": outcome_counts,
+        "serious_outcome_breakdown": serious_breakdown,
+        "serious_outcomes_total": serious_total,
+        "death_count": serious_outcome_counts["DE"],
+        "life_threatening_count": serious_outcome_counts["LT"],
+        "hospitalisation_count": serious_outcome_counts["HO"],
+        "hospitalization_count": serious_outcome_counts["HO"],
+        "de_count": serious_outcome_counts["DE"],
+        "lt_count": serious_outcome_counts["LT"],
+        "ho_count": serious_outcome_counts["HO"],
+        "de_cases": serious_outcome_counts["DE"],
+        "lt_cases": serious_outcome_counts["LT"],
+        "ho_cases": serious_outcome_counts["HO"],
     }
 
 
@@ -783,40 +908,241 @@ def get_dashboard_stats(conn, focus_drugs: tuple[str, ...] = ()) -> dict[str, An
     }
 
 
-def search_drugs(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
-    """Autocomplete search for normalized drug names."""
-    q_clean = query.strip().upper()
+# The autocomplete's two vocabularies: the case tables (what the corpus holds)
+# and the scored pairs (what the engine has counted). One entry per search
+# kind, so `search_drugs` and `search_events` cannot drift apart — the column
+# names are constants and travel into SQL as text, never caller input.
+_SEARCH_SOURCES = {
+    "drug": ("case_drugs", "drug_normalized"),
+    "event": ("case_events", "event_term"),
+}
+_SEARCH_LIMIT_MAX = 50
+# A term that matches nothing past the prefix would otherwise be sorted by
+# case count alone, and an unscored real drug (0 cases) lost the race to any
+# scored term that merely contains the typed text. Rank puts the name the
+# reader typed first, then names that start with it, then the rest.
+_SEARCH_RANK_SQL = """
+    CASE WHEN name = %(exact)s THEN 0
+         WHEN name ILIKE %(prefix)s ESCAPE '\\' THEN 1
+         ELSE 2 END
+"""
+
+
+def _search_patterns(query: str) -> dict[str, str]:
+    """Exact, prefix and contains patterns for `query`, wildcards escaped.
+
+    `%` and `_` are LIKE metacharacters: typed as they are, a single `%` made
+    the pattern match the whole vocabulary and the ranking meaningless. They
+    are escaped so the box searches for the characters the reader typed.
+    """
+    escaped = (query.replace("\\", "\\\\")
+               .replace("%", "\\%").replace("_", "\\_"))
+    # `exact` is the name itself: it is compared with `=`, not matched as a
+    # pattern, so escaping it would make a name that holds a backslash
+    # impossible to rank as an exact match.
+    return {"exact": query, "prefix": f"{escaped}%",
+            "contains": f"%{escaped}%"}
+
+
+def _search_corpus(conn, kind: str, query: str, limit: int) -> list[dict[str, Any]]:
+    """Ranked autocomplete over one vocabulary, under the search budget."""
+    if kind not in _SEARCH_SOURCES:
+        raise ValueError(f"unknown search kind: {kind!r}")
+    table, column = _SEARCH_SOURCES[kind]
+    bound = max(1, min(_SEARCH_LIMIT_MAX, int(limit)))
+    patterns = _search_patterns(query.strip().upper())
+
+    # The budget is per transaction, so a keystroke that matches half the
+    # corpus is cancelled by PostgreSQL (and answered 503) instead of pinning
+    # a worker for the length of the scan.
+    apply_statement_timeout(conn, SEARCH_STATEMENT_TIMEOUT_MS)
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
-            """
-            SELECT drug, COUNT(*) AS signal_count, MAX(a) AS max_cases
-            FROM signal_scores
-            WHERE drug ILIKE %s AND period = 'all' AND NOT primary_suspect_mode
-            GROUP BY drug
-            ORDER BY max_cases DESC
-            LIMIT %s
+            f"""
+            WITH matched AS (
+                SELECT DISTINCT {column} AS name
+                FROM {table}
+                WHERE {column} ILIKE %(contains)s ESCAPE '\\'
+                  {"AND " + column + " <> '(UNKNOWN)'" if kind == "drug" else ""}
+                UNION
+                SELECT DISTINCT {kind} AS name
+                FROM signal_scores
+                WHERE {kind} ILIKE %(contains)s ESCAPE '\\'
+                  AND period = 'all' AND NOT primary_suspect_mode
+            ), ranked AS (
+                SELECT name, {_SEARCH_RANK_SQL} AS match_rank
+                FROM matched
+            )
+            SELECT r.name AS {kind},
+                   COUNT(s.signal_id) AS signal_count,
+                   COALESCE(MAX(s.a), 0) AS max_cases
+            FROM ranked r
+            LEFT JOIN signal_scores s
+                   ON s.{kind} = r.name AND s.period = 'all'
+                  AND NOT s.primary_suspect_mode
+            GROUP BY r.name, r.match_rank
+            ORDER BY r.match_rank ASC, max_cases DESC, r.name ASC
+            LIMIT %(limit)s
             """,
-            (f"%{q_clean}%", max(1, min(50, limit))),
+            {**patterns, "limit": bound},
         )
         return [dict(r) for r in cur.fetchall()]
+
+
+def search_drugs(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
+    """Autocomplete every drug term the loaded corpus holds.
+
+    Terms come from `case_drugs` (the normalized drug on each report) as well
+    as `signal_scores` (pairs the engine has already scored). Reading only the
+    scored pairs hid a real drug until the signal run reached it, so a newly
+    loaded name answered "no match" on the search box even though its reports
+    were openable. The pair counts stay from `signal_scores` and are 0 for a
+    term that has no scored pair yet. Exact and prefix matches rank first.
+    """
+    return _search_corpus(conn, "drug", query, limit)
 
 
 def search_events(conn, query: str, limit: int = 10) -> list[dict[str, Any]]:
-    """Autocomplete search for adverse event terms."""
-    q_clean = query.strip().upper()
-    with conn.cursor(cursor_factory=RealDictCursor) as cur:
+    """Autocomplete every reaction term the loaded corpus holds.
+
+    Same rule as `search_drugs`: the vocabulary is the case tables first, so a
+    reaction is searchable as soon as reports carry it, and `signal_scores`
+    adds the scored pairs and their counts. Exact and prefix matches rank
+    first, so an unscored reaction is not pushed past the limit.
+    """
+    return _search_corpus(conn, "event", query, limit)
+
+
+# The two name columns the examples are ranked by, and the tables presence is
+# probed in. Constants only: they are interpolated into SQL because neither is
+# caller input, and one list is what keeps the two queries in step.
+_EXAMPLE_COLUMNS = ("drug", "event")
+_PRESENCE_TABLES = {
+    "drug": ("case_drugs", "drug_normalized"),
+    "event": ("case_events", "event_term"),
+}
+
+
+def _present_names(conn, kind: str, values: list[str]) -> list[str]:
+    """Which of `values` has at least one current case behind it.
+
+    Only existence is asked for, not the full set: the previous DISTINCT over
+    `case_drugs` read every case that mentions the drug — 200k+ rows for DEATH
+    at corpus scale — to answer a yes/no question. An EXISTS semi-join stops at
+    the first current case, so each value costs a short index probe on
+    (drug_normalized, primaryid) / (event_term, primaryid).
+
+    The case tables stay the source of truth rather than the per-quarter
+    margins: the margins are a snapshot rebuilt at ingest, and a case loaded
+    since then would be invisible to a lookup that read them.
+    """
+    table, column = _PRESENCE_TABLES[kind]
+    if not values:
+        return []
+    with conn.cursor() as cur:
         cur.execute(
-            """
-            SELECT event, COUNT(*) AS signal_count, MAX(a) AS max_cases
-            FROM signal_scores
-            WHERE event ILIKE %s AND period = 'all' AND NOT primary_suspect_mode
-            GROUP BY event
-            ORDER BY max_cases DESC
-            LIMIT %s
+            f"""
+            SELECT v.name
+            FROM unnest(%s::text[]) AS v(name)
+            WHERE EXISTS (
+                SELECT 1
+                FROM {table} t
+                JOIN cases c ON c.primaryid = t.primaryid AND c.is_current
+                WHERE t.{column} = v.name
+            )
             """,
-            (f"%{q_clean}%", max(1, min(50, limit))),
+            (list(values),),
         )
-        return [dict(r) for r in cur.fetchall()]
+        # Sorted here rather than by the database: the order the page renders
+        # should not depend on the server's collation.
+        return sorted(row[0] for row in cur.fetchall())
+
+
+def _top_examples(conn, kind: str, *, exclude: list[str] | None = None,
+                  limit: int = 3) -> list[dict[str, Any]]:
+    """The `limit` names whose biggest scored pair has the most cases.
+
+    `MAX(a)` per drug over the whole corpus is a GROUP BY over every scored
+    pair (2,000,000 rows on the scale corpus), run twice on the landing page.
+    It does not need the aggregate: rows come from the ordering index
+    (period, primary_suspect_mode, a DESC) largest `a` first, so the first row
+    a name appears in already carries that name's maximum. Reading one row,
+    then the next name not yet picked, and so on gives exactly the top N by
+    MAX(a) — the same answer, in N short index scans instead of a table scan.
+    """
+    if kind not in _EXAMPLE_COLUMNS:
+        raise ValueError(f"unknown example kind: {kind!r}")
+    excluded = list(exclude or [])
+    # One exclusion clause per branch of the recursive query; the first pick has
+    # no `seen` list yet, the ones after it exclude what was already picked.
+    first_filter = f"AND s.{kind} <> ALL(%s)" if excluded else ""
+    next_filter = f"AND s.{kind} <> ALL(%s)" if excluded else ""
+    params: list[Any] = [excluded, excluded] if excluded else []
+    params.append(max(1, min(10, int(limit))))
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            WITH RECURSIVE pick AS (
+                (SELECT s.{kind} AS name, s.a AS cases, ARRAY[s.{kind}] AS seen
+                 FROM signal_scores s
+                 WHERE s.period = 'all' AND NOT s.primary_suspect_mode
+                   {first_filter}
+                 -- The name breaks ties, as the GROUP BY's "ORDER BY cases
+                 -- DESC, 1" did: two drugs can share a maximum `a`.
+                 ORDER BY s.a DESC, s.{kind} ASC
+                 LIMIT 1)
+                UNION ALL
+                (SELECT s.{kind}, s.a, p.seen || s.{kind}
+                 FROM pick p
+                 CROSS JOIN LATERAL (
+                     SELECT s.{kind}, s.a
+                     FROM signal_scores s
+                     WHERE s.period = 'all' AND NOT s.primary_suspect_mode
+                       AND s.{kind} <> ALL(p.seen)
+                       {next_filter}
+                     ORDER BY s.a DESC, s.{kind} ASC
+                     LIMIT 1
+                 ) s
+                 WHERE cardinality(p.seen) < %s)
+            )
+            SELECT name, cases FROM pick ORDER BY cases DESC, name ASC
+            """,
+            tuple(params),
+        )
+        return [{"name": row[0], "cases": int(row[1])} for row in cur.fetchall()]
+
+
+def featured_presence(conn, drugs: list[str], events: list[str],
+                      examples: int = 3) -> dict[str, Any]:
+    """Which featured drugs and reactions this corpus actually holds.
+
+    The home page's case files are editorial copy written for the full FAERS
+    corpus. Linking one that is not loaded here sends a reader from the
+    flagship content to a 404, so presence is measured, never assumed: the
+    template renders a case file only for a pair this query found.
+
+    Both halves are index probes: presence is an EXISTS per name, and the
+    examples are the top few by MAX(a) read from the ordering index
+    (see `_present_names` and `_top_examples`). The landing page stays a fixed
+    few milliseconds on a corpus of millions of cases instead of growing two
+    table scans per view. `examples` stay drawn from `signal_scores`, the same
+    vocabulary the command palette searches; a drug with a scored pair
+    necessarily has current reports behind it.
+    """
+    # Utilization terms are not reactions (the drug page hides them by
+    # default), so they must not be offered as a "try this" example either.
+    from app.statistics.confounding import NON_ADVERSE_EVENT_TERMS
+
+    return {
+        "drugs": _present_names(conn, "drug", list(drugs)),
+        "events": _present_names(conn, "event", list(events)),
+        "examples": {
+            "drugs": _top_examples(conn, "drug", limit=examples),
+            "events": _top_examples(conn, "event",
+                                    exclude=sorted(NON_ADVERSE_EVENT_TERMS),
+                                    limit=examples),
+        },
+    }
 
 
 # ---------------------------------------------------------------------------

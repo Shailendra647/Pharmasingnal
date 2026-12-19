@@ -157,6 +157,10 @@
     details.appendChild(htmlEl("summary", null, "View as table"));
     var wrap = htmlEl("div", "ds-table-wrap");
     var table = htmlEl("table", "ds-table ds-table--compact");
+    // A data table needs a name: without a caption the toggle opened an
+    // anonymous table for screen readers.
+    table.appendChild(htmlEl("caption", "ds-visually-hidden",
+      "The same values as the chart, as a table"));
     var thead = htmlEl("thead");
     var headRow = htmlEl("tr");
     headers.forEach(function (label, index) {
@@ -243,12 +247,17 @@
     var tickLabels = ticks.map(function (v) {
       return format(v, spec.digits);
     });
+    /* The gutter holds two things: the rotated axis title at x = 11 and the
+       tick labels, which end 8 px before the plot. Reserving only the label
+       width put the title inside the label column, so "Reports" printed on
+       top of "100.0" (measured: title 702–714, label 701–732). The title
+       needs its own ~18 px, hence the extra 16 on top of the 14 px gap. */
     var left = Math.max.apply(
       null,
       tickLabels.map(function (label) {
         return measureText(label, 11);
       })
-    ) + 14;
+    ) + 30;
 
     var pad = { top: 14, right: 16, bottom: spec.xLabel ? 44 : 28, left: left };
     var plotW = width - pad.left - pad.right;
@@ -414,13 +423,15 @@
     var tickLabels = ticks.map(function (v) {
       return format(v, spec.digits);
     });
+    /* Same gutter rule as the line chart: title column plus labels, so the
+       rotated title cannot print over the tick values. */
     var left =
       Math.max.apply(
         null,
         tickLabels.map(function (label) {
           return measureText(label, 11);
         })
-      ) + 14;
+      ) + 30;
     var pad = { top: 14, right: 16, bottom: spec.xLabel ? 44 : 28, left: left };
     var plotW = width - pad.left - pad.right;
     var plotH = height - pad.top - pad.bottom;
