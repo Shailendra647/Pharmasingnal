@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.api import create_app  # noqa: E402
+from app.config import settings  # noqa: E402
 
 
 def main() -> int:
@@ -21,8 +22,9 @@ def main() -> int:
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "5000"))
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    # Host and database only: the URL carries the password.
     print(f"[api] starting on http://{host}:{port} "
-          f"(db={app.config['DATABASE_URL']})")
+          f"(db={settings.display_database_url(app.config['DATABASE_URL'])})")
     app.run(host=host, port=port, debug=debug)
     return 0
 

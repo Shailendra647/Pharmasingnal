@@ -23,7 +23,10 @@ def check_database(database_url: str) -> tuple[bool, str | None]:
             conn.close()
         return True, None
     except Exception as exc:  # surfaced in payload, never a stack trace
-        return False, f"{type(exc).__name__}: {exc}"[:300]
+        # Sanitized: libpq's invalid-DSN text quotes the bad value, which can
+        # be the database password. The raw error goes to the server log only.
+        from app.config import settings
+        return False, settings.sanitize_database_error(exc, database_url)
 
 
 def latest_quality_report(database_url: str) -> dict | None:

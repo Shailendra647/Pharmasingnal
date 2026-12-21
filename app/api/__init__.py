@@ -862,7 +862,11 @@ def create_app(database_url: str | None = None, refresh_runner=None) -> Flask:
         static_folder=str(static_dir),
         static_url_path="/static",
     )
-    app.config["DATABASE_URL"] = database_url or settings.database_url()
+    # Validate at startup: in production a missing or malformed DATABASE_URL
+    # (for example a bare password) stops the worker with a sanitized
+    # DatabaseConfigError instead of answering every page with a 500 and
+    # echoing the value from /readyz. scripts/migrate.py uses the same rules.
+    app.config["DATABASE_URL"] = settings.resolve_database_url(database_url)
     # Test seam: inject the quarterly-refresh runner (default: the CLI
     # orchestrator, imported lazily inside the job thread).
     app.config["REFRESH_RUNNER"] = refresh_runner

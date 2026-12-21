@@ -2,6 +2,18 @@
 # Deploy: Render dashboard -> New -> Blueprint -> connect this repo, or paste
 # https://github.com/Shailendra647/Pharmasingnal in "New Web Service" (public repo).
 # Docs: https://render.com/docs/blueprint-spec
+#
+# The database identifiers below MUST match the real Render Postgres instance:
+#   service name  pharmasignal-db   (the instance name; fromDatabase.name)
+#   databaseName  pharmasignal_db   (NOT "pharmasignal")
+#   user          pharmasignal_db_user (NOT "pharmasignal")
+# databaseName and user are immutable once the database exists, so a Blueprint
+# sync against an existing instance with different names fails (or, worse,
+# points DATABASE_URL at a database that is not there). If the web service and
+# database were created by hand in the dashboard, do NOT run Blueprint sync on
+# them just to change an env var: set DATABASE_URL on the web service directly
+# to the database's Internal Database URL. See README "Render" for the exact
+# steps and for the production plan requirement.
 services:
   - type: web
     name: pharmasignal
@@ -19,6 +31,7 @@ services:
         generateValue: true
       - key: ADMIN_API_KEY
         generateValue: true
+      # Resolves to the internal URL: postgresql://pharmasignal_db_user:<password>@<host>/pharmasignal_db
       - key: DATABASE_URL
         fromDatabase:
           name: pharmasignal-db
@@ -38,8 +51,14 @@ services:
 
 databases:
   - name: pharmasignal-db
-    databaseName: pharmasignal
-    user: pharmasignal
-    plan: starter
-    # Free tier is 1 GB and expires in 90 days; the 2025Q4 corpus needs ~2 GB,
-    # so the starter (or higher) plan is required for the hosted demo.
+    databaseName: pharmasignal_db
+    user: pharmasignal_db_user
+    # Paid compute: the free tier is 1 GB RAM/disk and expires after 30 days.
+    # 0.5c-1g gives the query cache 1 GB RAM; 0.1c-256mb (from $6/month) is
+    # the cheaper entry plan if RAM is not a concern for a demo.
+    plan: 0.5c-1g
+    # Measured on a local PostgreSQL 16 load of one quarter (2025Q4, 385,288
+    # cases): 2.15 GB with indexes. The full 2024Q1-2025Q4 corpus has 2.83 M
+    # current cases and ~7x the rows, so budget roughly 15 GB. Valid sizes are
+    # 1 GB or multiples of 5 GB; 15 GB costs $4.50/month at $0.30/GB/month.
+    diskSizeGB: 15

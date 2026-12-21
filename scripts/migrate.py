@@ -131,6 +131,15 @@ def main(argv: list[str] | None = None) -> int:
         url = settings.test_database_url()
     try:
         applied = apply_migrations(url)
+    except settings.DatabaseConfigError as exc:
+        # Sanitized by construction: the message never contains the value.
+        print(f"[migrate] {exc}", file=sys.stderr)
+        return 2
+    except psycopg2.Error as exc:
+        # Never echo the DSN or the password from libpq's error text.
+        print("[migrate] database error: "
+              + settings.sanitize_database_error(exc, url), file=sys.stderr)
+        return 1
     except MigrationLedgerError as exc:
         print(f"[migrate] {exc}", file=sys.stderr)
         return 1
