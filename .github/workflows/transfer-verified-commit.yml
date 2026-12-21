@@ -6,7 +6,6 @@ on:
       - .github/workflows/transfer-verified-commit.yml
 permissions:
   contents: write
-  checks: write
 jobs:
   transfer:
     runs-on: ubuntu-latest
@@ -14,10 +13,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Import bundle and commit its tree
-        if: hashFiles('.github/deploy-transfer/part07') != ''
+      - name: Assemble and verify checksums
         run: |
-          exec > >(tee /tmp/out.log) 2>&1
           set -euo pipefail
           D=.github/deploy-transfer
           cp .github/workflows/transfer-verified-commit.yml /tmp/keep-workflow.yml
@@ -26,33 +23,21 @@ jobs:
           base64 -d /tmp/fix.b64 > /tmp/fix.bundle
           echo '0eff574a1e70ba1b6742473731318b9b432b19002ece518d67a4dbbfdcd6db3c  /tmp/fix.bundle' | sha256sum -c -
           git bundle verify /tmp/fix.bundle
+      - name: Fetch imported commit
+        run: |
+          set -euo pipefail
           git fetch /tmp/fix.bundle refs/heads/feature/pre-deployment-fixes:refs/heads/import-fix
           git merge-base --is-ancestor b95874f6ce2f165e867d00474dafd96727b22666 refs/heads/import-fix
-          echo "imported: $(git rev-parse import-fix)"
+          git rev-parse import-fix
+      - name: Build final tree
+        run: |
+          set -euo pipefail
           git read-tree -u --reset import-fix
           mkdir -p .github/workflows
           cp /tmp/keep-workflow.yml .github/workflows/transfer-verified-commit.yml
           git add -A
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Validate DATABASE_URL and stop leaking it in probes and logs'
-          echo "tree: $(git rev-parse HEAD^{tree})"
-          git push origin HEAD:refs/heads/feature/pre-deployment-fixes
-      - name: Report failure
-        if: failure()
-        run: |
-          python3 - <<'PY'
-          import json, os, urllib.request
-          log = open('/tmp/out.log', errors='replace').read()[-8000:]
-          body = json.dumps({
-            "name": "import-debug",
-            "head_sha": os.environ['GITHUB_SHA'],
-            "status": "completed",
-            "conclusion": "failure",
-            "output": {
-              "title": "import debug",
-              "summary": "import step failed",
-              "annotations": [{"path": ".github/workflows/transfer-verified-commit.yml", "start_line": 1, "end_line": 1, "annotation_level": "failure", "message": log}]
-            }
-          }).encode()
-          req = urllib.request.Request(os.environ['GITHUB_API_URL'] + '/repos/' + os.environ['GITHUB_REPOSITORY'] + '/check-runs', data=body, headers={'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'], 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json'})
-          print(urllib.request.urlopen(req).status)
-          PY
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+      - name: Push branch
+        run: git push origin HEAD:refs/heads/feature/pre-deployment-fixes
