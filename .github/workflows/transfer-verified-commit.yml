@@ -1,0 +1,45 @@
+name: transfer-free-tier
+on:
+  push:
+    branches: [feature/pre-deployment-fixes]
+    paths:
+      - .github/workflows/transfer-verified-commit.yml
+permissions:
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Assemble bundle
+        run: |
+          set -euo pipefail
+          D=.github/deploy-transfer
+          cat $D/part00 $D/part01 $D/part02 $D/part03 $D/part04 | tr -d '\r\n' > /tmp/fix.b64
+          echo '4493325ae4720448b75836fe843847fa0fe6a61ae3b27c2f388f9539bb966dad  /tmp/fix.b64' | sha256sum -c -
+          base64 -d /tmp/fix.b64 > /tmp/fix.bundle
+          echo '90a0eb46e14c213b55cb73f0f62f97c9819c20d29b56fd97a37449879dfcdd71  /tmp/fix.bundle' | sha256sum -c -
+          git bundle verify /tmp/fix.bundle
+      - name: Fetch imported commit
+        run: |
+          set -euo pipefail
+          git fetch /tmp/fix.bundle refs/heads/feature/pre-deployment-fixes:refs/heads/import-free
+          git merge-base --is-ancestor c48b66ae885f8609ac47d2b4793d2e31b6c153e4 refs/heads/import-free
+          git rev-parse import-free
+      - name: Apply target tree and keep workflow file
+        run: |
+          set -euo pipefail
+          cp .github/workflows/transfer-verified-commit.yml /tmp/keep-workflow.yml
+          git checkout import-free -- .
+          cp /tmp/keep-workflow.yml .github/workflows/transfer-verified-commit.yml
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Free-tier deployment: real FAERS slice builder, free plan, docs'
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+      - name: Push branch
+        run: set -o pipefail; git push origin HEAD:refs/heads/feature/pre-deployment-fixes 2>&1 | tee /tmp/push.log
+      - name: diag
+        if: failure()
+        run: tail -20 /tmp/push.log || true
