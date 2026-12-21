@@ -93,7 +93,7 @@ Look in this order:
 2. The backup taken before migration 004 in
    [docs/migrations/004_focus_drug_brand_aliases/RUNBOOK.md](../migrations/004_focus_drug_brand_aliases/RUNBOOK.md) §1
    (`pg_dump --format=custom --no-owner`).
-3. Any platform snapshot/backup of the old database (Railway, or whatever hosted
+3. Any platform snapshot/backup of the old database (Render, or whatever hosted
    it), restored to a scratch database and dumped from there with `pg_dump`.
 
 There is **no corpus dump in this repository**, and `.pgdata/` is a live data

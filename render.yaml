@@ -53,12 +53,10 @@ databases:
   - name: pharmasignal-db
     databaseName: pharmasignal_db
     user: pharmasignal_db_user
-    # Paid compute: the free tier is 1 GB RAM/disk and expires after 30 days.
-    # 0.5c-1g gives the query cache 1 GB RAM; 0.1c-256mb (from $6/month) is
-    # the cheaper entry plan if RAM is not a concern for a demo.
-    plan: 0.5c-1g
-    # Measured on a local PostgreSQL 16 load of one quarter (2025Q4, 385,288
-    # cases): 2.15 GB with indexes. The full 2024Q1-2025Q4 corpus has 2.83 M
-    # current cases and ~7x the rows, so budget roughly 15 GB. Valid sizes are
-    # 1 GB or multiples of 5 GB; 15 GB costs $4.50/month at $0.30/GB/month.
-    diskSizeGB: 15
+    # Free plan: 1 GB storage, expires after 30 days. It cannot hold one full
+    # quarter (2025Q4 measured 2.15 GB with indexes) or the full corpus (~15 GB).
+    # For a free deployment, load a real top-N drug slice built with
+    # scripts/make_demo_slice.py (top 20 measured 405 MB with signals).
+    # For the full corpus, switch to paid compute 0.5c-1g with a 15 GB disk
+    # (see README "Database plan and storage").
+    plan: free

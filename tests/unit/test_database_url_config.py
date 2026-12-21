@@ -223,7 +223,8 @@ def test_render_blueprint_matches_the_real_database_identifiers():
     assert "property: connectionString" in text
     assert "databaseName: pharmasignal\n" not in text
     assert "user: pharmasignal\n" not in text
-    # Paid compute plan, not the Free 1 GB tier, and room for the corpus.
-    # One quarter measured 2.15 GB on disk; the full corpus needs ~15 GB.
-    assert "plan: 0.5c-1g" in text
-    assert "diskSizeGB: 15" in text
+    # Free plan by choice: 1 GB storage, expires after 30 days. The full
+    # corpus (~15 GB) is not requested by the Blueprint. A large load needs
+    # the paid plan documented in the README and in the file comments.
+    assert "plan: free" in text
+    assert "diskSizeGB" not in text

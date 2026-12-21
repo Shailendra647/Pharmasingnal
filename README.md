@@ -6,7 +6,7 @@ PharmaSignal is an evidence-verified adverse-event signal intelligence prototype
 
 > **Status:** Phases 1–4 implemented — data foundation, statistical engine, evidence pages (drug, reaction, signal, changes), and the verified investigation workflow (dossiers, label RAG, claim checks). See `docs/plans/` for the full plan.
 >
-> **Live demo:** (placeholder) `https://<railway-domain>` — public URL to be added after deploy. The hosted demo runs on the 2025Q4 quarter only; the results above describe the full 8-quarter run.
+> **Live demo:** `https://pharmasingnal.onrender.com` — hosted on Render. The deployment steps are in [Render](#render-hosting) below. The hosted demo is loaded with the 2025Q4 quarter first; the results above describe the full 8-quarter run.
 
 ## Scientific position
 
@@ -32,7 +32,7 @@ Web UI → Flask API → Signal Service / RAG Service / LangGraph Agent
 - **Data processing:** pandas 2.2, requests, python-dotenv
 - **Testing:** pytest 8.3
 - **Container:** Docker (python:3.12-slim, no build toolchain)
-- **Hosting target:** Railway (Dockerfile builder + managed Postgres)
+- **Hosting target:** Render (Docker runtime + managed Postgres)
 
 ## Repository layout
 
@@ -437,7 +437,7 @@ the server options and the environment, point the platform's healthcheck at
 migrations gives you working pages over empty tables — the schema is there, the
 numbers are not.
 
-### Render (no Railway account needed)
+### Render (hosting)
 
 The repo ships `render.yaml` (Docker runtime, `/readyz` healthcheck, managed Postgres). The repo is public, so Render can build directly from `https://github.com/Shailendra647/Pharmasingnal` without a token.
 
@@ -477,7 +477,16 @@ If the web service and database already exist in the dashboard, **do not run Blu
 
 - Render's Free Postgres is 1 GB and expires after 30 days. A measured local PostgreSQL 16 load of **one quarter** (2025Q4, 385,288 cases) already uses **2.15 GB** with indexes (`signal_scores` 778 MB, `case_drugs` 504 MB, `case_events` 408 MB, `signal_quarterly` 237 MB, `cases` 164 MB). The full 2024Q1–2025Q4 corpus has 2.83 M current cases — about 7× the rows — so plan for roughly **15 GB**. The Free plan cannot hold even one quarter.
 - Paid Postgres is billed as compute plus storage. Compute starts at **$6/month** (`0.1c-256mb`); storage is **$0.30/GB/month**. `render.yaml` asks for `plan: 0.5c-1g` (1 GB RAM for the query cache; use `0.1c-256mb` if RAM is not a concern, or `1c-2g` for heavier use) and `diskSizeGB: 15` (valid sizes are 1 GB or multiples of 5 GB), so 15 GB adds **$4.50/month** of storage. Check the current price in the Render dashboard before upgrading.
-- Do not load the full corpus until the database is on a paid plan with enough storage. One quarter (~2.15 GB) can be loaded on a 5 GB plan as a smaller demo.
+- **Free plan choice (1 GB):** do not run the full ingestion. Build a smaller real slice first and load only that slice:
+  ```bash
+  python scripts/download_faers.py --quarters 2025q4
+  python scripts/make_demo_slice.py --quarter 2025q4 --top 20 --output /tmp/slice_2025q4
+  python scripts/run_ingestion.py --quarter-dirs 2025q4=/tmp/slice_2025q4
+  python scripts/compute_signals.py --mode both --min-cases 3 --quarters 2025q4
+  ```
+  The slice keeps the cases whose primary suspect drug is one of the top 20 drugs of the quarter. Measured on 2025Q4: 103,936 of 385,288 cases, and the database with both signal modes is **405 MB** — under the 1 GB limit with room to spare. The data is real FAERS data, but the statistics use the slice as their background, so they are not the full-corpus numbers.
+- The Render Free Postgres **expires 30 days after creation**; its data is deleted then. Move to a paid plan if the demo must stay online longer.
+- To load the full 8-quarter corpus, upgrade to paid compute (`0.5c-1g`) with 15 GB storage first. One full quarter (~2.15 GB) fits a 5 GB paid disk.
 - Disk size can grow but cannot shrink. Upgrade or purchase only with the account owner's authorization; the app never changes the plan.
 - The database password used before this fix is in old chat and log history. Rotate it in Render (database → **Settings** → credential rotation, or reset the user's password) before loading data, then update `DATABASE_URL` with the new Internal Database URL.
 
@@ -487,33 +496,26 @@ If the web service and database already exist in the dashboard, **do not run Blu
 - The GitHub repo must contain the latest code (Dockerfile, render.yaml). Render deploys the branch selected in the service settings; `main` is stale, so deploy the fixes branch.
 - `.github/workflows/figures-drift.yml` needs a self-hosted runner and the `PRODUCTION_REPLICA_DATABASE_URL` secret; it stays red until both exist. It does not affect the web service.
 
-### Railway (alternative host)
+### One-off jobs and environment variables
 
-The repo ships `railway.json` (Dockerfile builder, pre-deploy migration, `/readyz` healthcheck). Deploy steps:
+The values below apply to any Docker host. On Render they are set in the web service **Environment** tab and run in the web service **Shell**.
 
-1. Install the Railway CLI and log in: `railway login` (or set `RAILWAY_API_TOKEN`).
-2. Create a project: `railway init --name pharmasignal`.
-3. Add Postgres: `railway add --database postgres`.
-4. Create the web service from this repo (Dockerfile builder): `railway up` (or link the GitHub repo in the dashboard).
-5. Set environment variables on the web service (see table below). At minimum:
-   - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
-   - `INVESTIGATION_TOKEN_SECRET=<random 32-byte hex>` (`openssl rand -hex 32`)
-   - `ENVIRONMENT=production`
-   - `TRUST_PROXY_HEADERS=1`
-   - `ADMIN_API_KEY=<optional shared secret>`
-   - `PROCESSED_DATA_PATH=data/processed`, `FAERS_DATA_PATH=data/raw/FAERS`
-   - `FORWARDED_ALLOW_IPS` to the proxy address if not loopback
-6. Generate a public domain: `railway domain`.
-7. Migrations run automatically via the pre-deploy command (`python scripts/migrate.py`).
-8. Load the corpus as one-off jobs (not in the web container):
-   - `railway run python scripts/download_faers.py`
-   - `railway run python scripts/run_ingestion.py`
-   - `railway run python scripts/compute_signals.py --mode both --min-cases 3`
-   - optional: `railway run python scripts/ingest_labels.py`
-   - optional: `railway run python scripts/precompute_dossiers.py`
-9. Smoke test: `/healthz`, `/readyz`, `/signals` on the public domain.
+- `DATABASE_URL` (required in production; on Render, the database **Internal Database URL**)
+- `INVESTIGATION_TOKEN_SECRET=<random 32-byte hex>` (`openssl rand -hex 32`)
+- `ENVIRONMENT=production`
+- `TRUST_PROXY_HEADERS=1`
+- `ADMIN_API_KEY=<optional shared secret>`
+- `PROCESSED_DATA_PATH=data/processed`, `FAERS_DATA_PATH=data/raw/FAERS`
+- `FORWARDED_ALLOW_IPS` to the proxy address if not loopback
 
-The hosted demo runs on the 2025Q4 quarter only; the full 8-quarter results are described in this README.
+Migrations: `python scripts/migrate.py` (`render.yaml` runs it as a pre-deploy command).
+Corpus load (one-off jobs, not in the web container):
+
+- `python scripts/download_faers.py`
+- `python scripts/run_ingestion.py`
+- `python scripts/compute_signals.py --mode both --min-cases 3`
+- optional: `python scripts/ingest_labels.py`
+- optional: `python scripts/precompute_dossiers.py`
 
 ### The image
 
