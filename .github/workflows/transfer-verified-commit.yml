@@ -1,4 +1,4 @@
-# retrigger after enabling write permission
+# report push error
 name: transfer-verified-commit
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - .github/workflows/transfer-verified-commit.yml
 permissions:
   contents: write
+  statuses: write
 jobs:
   transfer:
     runs-on: ubuntu-latest
@@ -41,4 +42,10 @@ jobs:
           git rev-parse HEAD
           git rev-parse HEAD^{tree}
       - name: Push branch
-        run: git push origin HEAD:refs/heads/feature/pre-deployment-fixes
+        run: set -o pipefail; git push origin HEAD:refs/heads/feature/pre-deployment-fixes 2>&1 | tee /tmp/push.log
+      - name: Report failure
+        if: failure()
+        run: |
+          tail -c 130 /tmp/push.log | tr '\n' ' ' > /tmp/desc.txt
+          python3 -c "import json,os; print(json.dumps({'state':'failure','context':'import-push','description':open('/tmp/desc.txt').read()}))" > /tmp/status.json
+          curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" --data @/tmp/status.json "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA"
