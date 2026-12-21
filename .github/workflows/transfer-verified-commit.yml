@@ -1,3 +1,4 @@
+# retrigger after enabling write permission
 name: transfer-verified-commit
 on:
   push:
