@@ -3,10 +3,10 @@ on:
   push:
     branches: [feature/pre-deployment-fixes]
     paths:
-      - .github/deploy-transfer/part07
       - .github/workflows/transfer-verified-commit.yml
 permissions:
   contents: write
+  checks: write
 jobs:
   transfer:
     runs-on: ubuntu-latest
@@ -17,6 +17,7 @@ jobs:
       - name: Import bundle and commit its tree
         if: hashFiles('.github/deploy-transfer/part07') != ''
         run: |
+          exec > >(tee /tmp/out.log) 2>&1
           set -euo pipefail
           D=.github/deploy-transfer
           cp .github/workflows/transfer-verified-commit.yml /tmp/keep-workflow.yml
@@ -35,3 +36,23 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Validate DATABASE_URL and stop leaking it in probes and logs'
           echo "tree: $(git rev-parse HEAD^{tree})"
           git push origin HEAD:refs/heads/feature/pre-deployment-fixes
+      - name: Report failure
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          log = open('/tmp/out.log', errors='replace').read()[-8000:]
+          body = json.dumps({
+            "name": "import-debug",
+            "head_sha": os.environ['GITHUB_SHA'],
+            "status": "completed",
+            "conclusion": "failure",
+            "output": {
+              "title": "import debug",
+              "summary": "import step failed",
+              "annotations": [{"path": ".github/workflows/transfer-verified-commit.yml", "start_line": 1, "end_line": 1, "annotation_level": "failure", "message": log}]
+            }
+          }).encode()
+          req = urllib.request.Request(os.environ['GITHUB_API_URL'] + '/repos/' + os.environ['GITHUB_REPOSITORY'] + '/check-runs', data=body, headers={'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'], 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json'})
+          print(urllib.request.urlopen(req).status)
+          PY
