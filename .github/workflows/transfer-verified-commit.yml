@@ -25,7 +25,7 @@ jobs:
       - name: Fetch imported commit
         run: |
           set -euo pipefail
-          git fetch /tmp/fix.bundle refs/heads/feature/pre-deployment-fixes:refs/heads/import-free
+          git fetch /tmp/fix.bundle HEAD:refs/heads/import-free
           git merge-base --is-ancestor c48b66ae885f8609ac47d2b4793d2e31b6c153e4 refs/heads/import-free
           git rev-parse import-free
       - name: Apply target tree and keep workflow file
